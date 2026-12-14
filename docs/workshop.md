@@ -1,16 +1,8 @@
 # 실습 · PR 한 건이 팀의 작업으로 이어지는 과정
 
-## 1. 로컬에서 함수와 규칙 연결하기
+## 1. 샘플 PR 준비
 
-Python 3.12 가상환경에서 저장소 루트를 기준으로 실행합니다.
-
-~~~powershell
-python -m pip install -r requirements.txt -r workshop/requirements.txt
-python workshop/client.py
-python -m unittest discover -s tests -v
-~~~
-
-MCP 클라이언트가 표준 입출력으로 서버를 시작하고 도구를 조회합니다. 샘플의 복잡도는 1입니다. 그럼에도 빈 목록을 전달하면 왜 실패할까요? SEC-01의 경계값 규칙과 대조하세요. 함수 이름을 바꾸고 빈 목록 처리 분기를 추가해 다시 실행합니다. 규칙 ID 조회는 로컬 실습이며 AWS의 벡터 검색과 별개입니다.
+[샘플 함수](../samples/review.py)를 테스트 저장소의 새 브랜치에 추가합니다. 빈 목록을 전달할 때의 오류와 함수명 규칙을 각각 확인하고, 수정 전후에 생성되는 리뷰를 비교합니다.
 
 ## 2. 지식 문서와 실제 응답 평가
 
@@ -38,9 +30,9 @@ python workshop/sync.py KB_ID DATA_SOURCE_ID s3://BUCKET/workshop
 
 CloudWatch의 CodeBuddy 네임스페이스에서 Repository별 동일 기간 Average를 비교합니다. 10장 목표는 ReviewSeconds 30초 미만, ReviewSuccess 평균 × 100이 95% 초과, ToolCalls 평균 3~5회입니다. KBLookups는 지식 검색 호출 횟수입니다. 호출 수만으로 검색 품질을 판단하지 않습니다.
 
-ReviewSeconds는 작업 Lambda 진입부터 전송 기록 확인까지입니다. 재시도는 별도 표본이며 강제 종료는 지표가 남지 않을 수 있어 Lambda Errors 및 타임아웃 로그도 함께 봅니다. 실제 PR 기준 성공률은 전송한 고유 PR 수와 댓글·Slack 수신 건을 대조하세요. 현재 클라우드 측정값은 없습니다.
+ReviewSeconds는 작업 Lambda 진입부터 Agent 응답 수신까지입니다. ReviewSuccess는 비어 있지 않은 Agent 응답을 받았는지 나타냅니다. 재시도는 별도 표본이며 강제 종료는 지표가 남지 않을 수 있어 Lambda Errors 및 타임아웃 로그도 함께 봅니다. 실제 PR 기준 성공률은 전송한 고유 PR 수와 댓글·Slack 수신 건을 대조하세요. 현재 클라우드 측정값은 없습니다.
 
-월 예상 비용은 일 PR 수 × 운영일 × 건당 토큰·Lambda 실행·API 요청 비용에 벡터 저장소 가동 시간, 로그, S3, DynamoDB와 비밀 저장 비용을 합산합니다. 실측 전 강의의 예시 금액을 운영비로 사용하지 않습니다.
+월 예상 비용은 일 PR 수 × 운영일 × 건당 토큰·Lambda 실행·API 요청 비용에 벡터 저장소 가동 시간, 로그, S3와 비밀 저장 비용을 합산합니다. 실측 전 강의의 예시 금액을 운영비로 사용하지 않습니다.
 
 ## 4. 1분 시연 순서
 
@@ -49,4 +41,4 @@ ReviewSeconds는 작업 Lambda 진입부터 전송 기록 확인까지입니다.
 - 35~50초에 Jira 키와 PR 링크를 대조하고 Slack 알림을 확인합니다.
 - 50~60초에 실제 CloudWatch 지표를 보여 줍니다. 대기 구간을 편집했다면 표시합니다.
 
-댓글이 없으면 Lambda 로그와 Agent 도구 실행 기록을 확인합니다. Jira 오류는 프로젝트 키, Bug 유형과 권한을 점검합니다. Slack이 없으면 댓글 전송 기록과 웹훅 설정을 확인합니다. 토큰, 서명, 환경 변수는 촬영하지 않습니다.
+댓글이 없으면 Lambda 로그와 Agent 도구 실행 기록을 확인합니다. Jira 오류는 프로젝트 키, Bug 유형과 권한을 점검합니다. Slack이 없으면 PR 댓글 등록 여부와 웹훅 설정을 확인합니다. 토큰, 서명, 환경 변수는 촬영하지 않습니다.

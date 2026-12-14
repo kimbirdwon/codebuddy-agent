@@ -9,7 +9,6 @@ from botocore.config import Config
 from botocore.exceptions import ClientError, EventStreamError
 
 from shared.app import accept
-from shared.delivery import delivered
 from shared.review import build_review_prompt
 
 
@@ -49,13 +48,13 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
     payload = extract_request_payload(event)
     pr = payload["pull_request"]
-    attrs = {"pr": str(pr["number"]), "sha": pr["head"]["sha"]}
+    attrs = {"pr": str(pr["number"])}
     stats = {"ToolCalls": 0, "KBLookups": 0, "ReviewSuccess": 0}
     start = time.monotonic()
     try:
         result = run_review(payload, attrs, stats)
-        if not all(delivered(attrs, kind) for kind in ("comment", "slack")):
-            raise RuntimeError("Missing GitHub or Slack delivery receipt")
+        if not json.loads(result["body"])["agent_response"]:
+            raise RuntimeError("Empty agent response")
         stats["ReviewSuccess"] = 1
         return result
     finally:

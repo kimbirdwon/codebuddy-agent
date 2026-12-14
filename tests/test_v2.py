@@ -34,8 +34,7 @@ def delivery(action="opened"):
             AGENT_ID="agent", AGENT_ALIAS_ID="alias")
 class ReviewDemo(unittest.TestCase):
     @patch("shared.app.secret", return_value="fixture")
-    @patch("orchestrator.delivered", return_value=True)
-    def test_signed_webhook_to_agent(self, receipts, secret):
+    def test_signed_webhook_to_agent(self, secret):
         with patch.object(orchestrator, "lambda_client") as queue, patch.object(
             orchestrator, "bedrock_agent_runtime"
         ) as runtime:
@@ -77,9 +76,8 @@ class ReviewDemo(unittest.TestCase):
             self.assertNotEqual(tools_executor.handler(event, None)["response"]["httpStatusCode"], 200)
             post.assert_not_called()
 
-    @patch("tools_executor.once", side_effect=lambda attrs, kind, run: run())
-    def test_slack_contains_only_fixed_link(self, reserve):
-        event = {"apiPath": "/slack/message", "sessionAttributes": {"pr": "7"},
+    def test_slack_contains_only_fixed_link(self):
+        event = {"apiPath": "/slack/message", "sessionAttributes": {"pr": "7", "commentPosted": "true"},
                  "body": {"text": "private diff"}}
         with patch.object(tools_executor, "send_slack_message", return_value={}) as send:
             tools_executor.handler(event, None)

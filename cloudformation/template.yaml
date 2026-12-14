@@ -43,22 +43,10 @@ Globals:
     MemorySize: 512
     Environment:
       Variables:
-        DELIVERY_TABLE: !Ref Delivery
         REPOSITORY: !Ref Repository
         INSTALLATION_ID: !Ref InstallationId
 
 Resources:
-  Delivery:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - {AttributeName: id, AttributeType: S}
-      KeySchema:
-        - {AttributeName: id, KeyType: HASH}
-      TimeToLiveSpecification:
-        AttributeName: expires
-        Enabled: true
   ReviewApi:
     Type: AWS::Serverless::Api
     Properties:
@@ -91,9 +79,6 @@ Resources:
             - Effect: Allow
               Action: secretsmanager:GetSecretValue
               Resource: [!Ref AppKeyArn, !Ref SlackSecretArn, !Ref JiraSecretArn]
-            - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
-              Resource: !GetAtt Delivery.Arn
             - Effect: Allow
               Action: bedrock:InvokeModel
               Resource: "*"
@@ -386,9 +371,6 @@ Resources:
           WEBHOOK_SECRET: !Ref WebhookSecretArn
       Policies:
         - Statement:
-            - Effect: Allow
-              Action: dynamodb:GetItem
-              Resource: !GetAtt Delivery.Arn
             - Effect: Allow
               Action: bedrock:InvokeAgent
               Resource: !GetAtt ReviewAlias.AgentAliasArn

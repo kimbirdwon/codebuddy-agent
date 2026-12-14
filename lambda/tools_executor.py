@@ -8,7 +8,6 @@ from tools.github_pr import (
     post_pr_comment,
     send_slack_message,
 )
-from shared.delivery import once
 from tools.jira import create_jira_ticket
 from tools.refactor import suggest_refactor
 from tools.testgen import generate_unit_test
@@ -26,20 +25,15 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         if "pull_number" in arguments and str(arguments["pull_number"]) != event.get("sessionAttributes", {}).get("pr"):
             raise PermissionError
         if operation in {"send_slack_message", "/slack/message"}:
-            number = int(event["sessionAttributes"]["pr"])
+            if attrs.get("commentPosted") != "true":
+                raise ValueError("Post the review before notifying Slack")
+            number = int(attrs["pr"])
             arguments["text"] = f"CodeBuddy 리뷰 완료 · https://github.com/{os.environ['REPOSITORY']}/pull/{number}"
         if operation in {"create_jira_ticket", "/jira/ticket"}:
             arguments["number"] = int(attrs["pr"])
-        writes = {
-            "/pull-request/comment": "comment", "post_pr_comment": "comment",
-            "/slack/message": "slack", "send_slack_message": "slack",
-            "/jira/ticket": "jira", "create_jira_ticket": "jira",
-        }
-
-        def run():
-            return dispatch_operation(operation, arguments)
-
-        result = once(attrs, writes[operation], run) if operation in writes else run()
+        result = dispatch_operation(operation, arguments)
+        if operation in {"post_pr_comment", "/pull-request/comment"}:
+            event = {**event, "sessionAttributes": {**attrs, "commentPosted": "true"}}
         return action_group_response(event, 200, result)
     except Exception as exc:  # noqa: BLE001
         return action_group_response(
