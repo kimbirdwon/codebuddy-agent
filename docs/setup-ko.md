@@ -1,8 +1,8 @@
 # CodeBuddy 처음부터 다시 실행하기
 
-2026-12-15 실습 기준 · 브랜치 `codex/codebuddy-agentcore` · 서울 리전 `ap-northeast-2`
+2026-12-15 실습 기준 · 브랜치 `perf/review-optimization` · 서울 리전 `ap-northeast-2`
 
-**기존 실습에서 이어서 한다면** 기존 스택은 `codebuddy-agentcore`다. 이 문서의 새 배포 이름은 `codebuddy`다. 1절의 STACK 변수가 실제 조회·삭제 대상과 일치하는지 확인한다. 기존 스택의 검색까지 검증했으므로 이름을 유지할 경우 기존 스택의 출력값을 사용해 8절로 간다. 두 스택을 병행하면 비용이 겹칠 수 있다.
+**읽는 순서** 1~8절은 최종 코드로 재구축하는 절차다. 이미 실험을 마쳤다면 8.1절에서 실제 이력과 증빙을 확인한 뒤 9절로 간다. 이번 측정 스택은 `codebuddy`다. 이전 `codebuddy-agentcore` 스택의 잔존 여부도 따로 확인한다. 이 문서의 `codebuddy-final.zip`은 재구축용 파일명이다. 1차 개선용 `codebuddy-perf.zip`과 구분한다.
 
 | 단계 | 이번 실습에서 확인한 결과 |
 |---|---|
@@ -61,7 +61,8 @@ PowerShell에서 저장소 루트로 이동한다. 변경 사항이 있다면 �
 ```powershell
 Set-Location C:\dev\codebuddy-agent
 git status -sb
-git switch codex/codebuddy-agentcore
+git switch perf/review-optimization
+if ($LASTEXITCODE -ne 0) { throw 'Branch unavailable' }
 @'
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -84,11 +85,12 @@ with TemporaryDirectory() as d:
             z.write(p,p.relative_to("lambda"))
     template = Path("cloudformation/template.yaml").read_text(encoding="utf8")
     assert "CodeUri: ../lambda/" in template
-    with ZipFile("codebuddy-agentcore.zip","w") as z:
+    with ZipFile("codebuddy-final.zip","w") as z:
         z.write(root/"functions.zip","functions.zip")
         z.writestr("template.yaml",template.replace("CodeUri: ../lambda/","CodeUri: functions.zip"))
+        z.writestr("check_deployment.py",Path("workshop/check_deployment.py").read_text(encoding="utf8"))
         z.writestr("preflight.sh",Path("workshop/preflight.sh").read_text(encoding="utf8"))
-with ZipFile("codebuddy-agentcore.zip") as z:
+with ZipFile("codebuddy-final.zip") as z:
     assert z.testzip() is None
     print(z.namelist())
 '@ | python -
@@ -221,12 +223,12 @@ Slack은 200 True와 채널 수신, Jira는 201과 이슈 키를 확인한다. K
 
 ## 6. 배포 전 점검
 
-CloudShell 홈에 최신 codebuddy-agentcore.zip이 있어야 한다. 작업 폴더는 매번 새로 만든다.
+CloudShell 홈에 최신 codebuddy-final.zip이 있어야 한다. 작업 폴더는 매번 새로 만든다.
 
 ```bash
 WORK=$(mktemp -d "$HOME/codebuddy.XXXXXX")
 echo "$WORK"
-unzip "$HOME/codebuddy-agentcore.zip" -d "$WORK" && cd "$WORK" && bash preflight.sh
+unzip "$HOME/codebuddy-final.zip" -d "$WORK" && cd "$WORK" && bash preflight.sh
 ```
 
 문서 두 개의 크기와 리소스 유형 다섯 개, 마지막에 Preflight OK가 보여야 한다. 실패하면 계정, 리전, 버킷 경로, CloudFormation 조회 권한을 확인한다. 이 점검은 실제 생성 권한까지 검증하지 않는다.
@@ -301,7 +303,7 @@ def averagePrice(prices):
 ```
 
 4. 일반 PR을 열거나 Draft를 Ready for review로 전환한다. Draft 상태에서는 처리하지 않는다. GitHub App의 Recent Deliveries에서 pull_request 이벤트가 202인지 본다. 접수 이후 Lambda 로그, PR 리뷰 댓글, Slack 링크와 Jira 이슈를 차례로 확인한다. Jira는 버그가 감지된 경우 확인한다.
-5. 빈 목록 처리와 함수명을 수정하고 다시 push한다. 수정 전후 리뷰와 신규 이슈 유무를 비교한다. 동작이 다르면 PR 번호, 이벤트 시각, 로그를 대조한다.
+5. (선택 사항, 성능 비교 종료 후) 빈 목록 처리와 함수명을 수정하고 다시 push한다. 수정 전후 리뷰와 신규 이슈 유무를 비교한다. 동작이 다르면 PR 번호, 이벤트 시각, 로그를 대조한다.
 
 | 증상 | 먼저 확인할 곳 |
 |---|---|
@@ -313,6 +315,59 @@ def averagePrice(prices):
 | Slack 200인데 채널에 안 보임 | Webhook이 연결된 워크스페이스와 채널 |
 
 CloudWatch의 CodeBuddy 네임스페이스에서 같은 저장소와 기간으로 측정한다. 강의 목표는 ReviewSeconds 평균 30초 미만, ReviewSuccess 평균 × 100이 95% 초과, ToolCalls 평균 3~5회다. 실제 표본 수, 측정 기간, PR 링크, 검색 근거, 댓글, Slack, Jira 결과와 비용을 기록한다. 목표와 실측값을 구분하고 화면에서 비밀값을 가린다.
+
+## 8.1 실제 진행 이력
+
+| 단계 | 작업과 확인 결과 |
+|---|---|
+| 1. 이전 구현 보존 | 6월 실습에서 출발해 Classic 구현을 `v2/bedrock-agents`로 분리했다. 계정에서 CreateAgent와 InvokeInlineAgent 사용이 제한돼 AgentCore로 전환했다. |
+| 2. 모델과 권한 확인 | 서울 리전에서 테스트 Harness와 Claude Sonnet 4.6 응답을 확인하고 세션 이벤트 조회 권한을 보완했다. |
+| 3. 검색과 인프라 구성 | PEP 8과 OWASP 자료를 S3에 올리고 Bedrock Knowledge Base와 OpenSearch Serverless를 연결했다. CloudFormation에서 리소스 29개를 확인했다. |
+| 4. 도구와 외부 서비스 연결 | CodeBuddyReviewer에 Gateway를 연결했다. MCP 대상 review는 Lambda를 사용하고 상태는 Ready였다. GitHub App의 웹훅 주소를 새 스택에 맞추고 Jira와 Slack을 연결했다. |
+| 5. 실제 PR 검증 | [PR #5](https://github.com/kimbirdwon/codebuddy-agent/pull/5)는 feature/average-price에서 review/price-calculation으로 보냈다. 초기 권한 오류 두 건을 조사하고 ReviewRole의 호출 권한과 Jira 연동을 수정했다. 기준 버전은 `v3/agentcore`의 `90b0d11`이다. [권한 오류 기록](troubleshooting-invoke-harness.md) |
+| 6. 측정 추가 | `3496357`에서 PR 번호, 도구별 요청 수, 검색 시간, Harness 시간과 도구 실행 로그를 추가했다. 측정 코드만 따로 배포한 실험은 없다. |
+| 7. 1차 개선 | `dbcd61a`에서 두 문서 검색을 병렬화했다. 복잡도 분석 안에서 테스트와 리팩토링 제안을 병렬 생성하고 결과를 재사용했다. 변경 세트를 검토한 뒤 업데이트하고 같은 PR 이벤트를 재전송했다. |
+| 8. 2차 개선 | 1차에서 todo_write가 6회 호출됐다. `14181dd`에서 AllowedTools를 `@*/review___*`로 제한했다. 기존 스택의 나머지 파라미터를 유지해 업데이트하고 같은 이벤트를 재전송했다. |
+| 9. 결과 확인 | 세 실행 모두 검색 2회와 리뷰 성공을 기록했다. 최종 실행에서 PR 조회, 복잡도 분석, Jira 생성, PR 댓글, Slack 전송이 각각 한 번 호출됐다. 2차 댓글에서 KAN-7을 확인했다. 최종 Jira 상세와 Slack 수신은 별도 확인 항목이다. |
+
+## 8.2 재측정할 때만 실행
+
+이미 저장된 세 결과를 정리할 때는 PR 생성이나 재전송이 필요 없다. 재전송하면 실제 댓글, 이슈, 알림이 중복될 수 있다.
+
+1. [성능 실험 기록](review-performance.md)의 변경 세트 미리보기는 배포 전 단계다. 대상 스택과 교체 여부를 검토하고 승인한 변경 세트만 실행한다. 업데이트 완료 후 다음 단계로 간다.
+2. CloudShell에서 압축을 푼 작업 디렉터리로 이동해 `python3 check_deployment.py`를 한 번 실행한다. `Ready for GitHub PR`이 나오면 측정 시작 시각이 저장된다.
+3. GitHub App → Advanced → Recent Deliveries에서 payload의 PR 번호가 5이고 action이 opened인 이벤트를 찾아 한 번만 Redeliver한다. 202는 접수 확인이다.
+4. 1~2분 뒤 `python3 check_deployment.py --results`로 조회한다. 결과가 늦으면 같은 조회 명령만 반복한다. 인자 없이 다시 실행하면 측정 시작 시각이 바뀐다. 같은 시간대 다른 PR이 섞이지 않았는지 확인한다.
+
+## 8.3 CloudWatch 비교와 포트폴리오 증빙
+
+CloudWatch Logs Insights에서 로그 그룹 `/aws/lambda/codebuddy-review`를 선택한다. 2026년 12월 15일 04:00~07:30 KST로 지정한다. UTC 화면에서는 12월 14일 19:00~22:30이다. 아래 쿼리를 Logs Insights QL 편집기에 입력한다. 화면에서 자동 생성한 SOURCE 행이 있으면 유지한다.
+
+~~~text
+fields @timestamp, ReviewSeconds, ToolCalls, KBLookups, ReviewSuccess,
+       ToolCounts.todo_write as TodoWrite, RetrievalSeconds, HarnessSeconds
+| filter ReviewSuccess = 1
+| sort @timestamp asc
+~~~
+
+| 성공 실행 | 처리 시간 | 도구 요청 | todo_write | 검색 시간 | Harness 시간 |
+|---|---:|---:|---:|---:|---:|
+| 기준 | 81.322초 | 13회 | 미기록 | 미기록 | 미기록 |
+| 1차 개선 | 62.703초 | 11회 | 6회 | 0.428초 | 62.205초 |
+| 2차 개선 | 49.558초 | 5회 | 0회 | 0.437초 | 49.037초 |
+
+기준 대비 처리 시간은 39.1%, 도구 요청은 61.5% 감소했다. 마지막 행의 todo_write 공란은 전체 도구 목록과 대조해 0회로 확인했다. 기준 행은 세부 측정 추가 전이라 공란을 0으로 해석할 수 없다.
+
+ReviewSeconds는 비동기 리뷰 Lambda에서 검색과 Harness 실행을 포함해 측정한 시간이다. Jira와 Slack 도구 호출이 포함되며 웹훅 접수와 대기 시간은 제외된다. 버전별 성공 사례 한 건씩 비교했다. 성공 필터로는 전체 성공률을 계산할 수 없다. 강의 목표인 평균 30초 미만에는 최종 측정값도 미달했다. 도구 요청은 최종 5회로 목표 범위에 들었다. 전체 처리 60초는 결과 확인 후 제안한 별도 기준이다.
+
+**정리 전 보관할 자료**
+
+- GitHub 리뷰 댓글, Jira KAN-5, Slack 알림과 테스트 PR 링크
+- CloudFormation 리소스, Harness 모델과 프롬프트, Gateway 대상과 도구 스키마
+- KB 테스트의 PEP 8 결과와 OWASP 검색 근거를 각각 보관한다. PEP 8 화면만으로 OWASP 검색 여부를 판단할 수 없다.
+- 권한 오류 로그와 세 실행의 비교표 두 장을 저장한다. 첫 표는 성공과 검색 횟수, 두 번째 표는 도구별 요청과 구간 시간을 보여준다.
+- 클립보드 임시 파일을 별도 폴더에 복사하고 공개본에서 계정 번호, ARN, 비밀값을 가린다. 데모 영상이 필요하면 리소스 삭제 전에 녹화한다.
+- 작업 브랜치 백업과 원격 공개 여부, AWS 삭제 완료와 잔여 비용은 별도로 확인한다.
 
 ## 9. 실습 종료 및 비용 정리
 

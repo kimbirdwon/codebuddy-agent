@@ -1,6 +1,8 @@
 # CodeBuddy · AgentCore 기반 GitHub PR 리뷰
 
-6월 실습을 토대로 만든 Classic 브랜치(codex/codebuddy-v2)에서 파생한 12월 전환 버전입니다. 서울 리전에서 별도 테스트 Harness와 Claude Sonnet 4.6의 기본 응답을 확인했습니다. 이 브랜치의 전체 스택과 실제 외부 전송은 아직 검증 전입니다.
+6월 실습을 바탕으로 12월에 AgentCore로 전환했습니다. 서울 리전에서 PR #5를 기준으로 각 버전을 한 번씩 성공 실행한 결과, 처리 시간이 81.322초에서 49.558초로 줄었고 도구 요청은 13회에서 5회로 줄었습니다.
+
+[배포부터 실험·증빙·정리까지](docs/setup-ko.md) · [성능 측정과 한계](docs/review-performance.md)
 
 ~~~text
 GitHub App → API Gateway → Review Lambda → Bedrock Knowledge Base → OpenSearch Serverless
