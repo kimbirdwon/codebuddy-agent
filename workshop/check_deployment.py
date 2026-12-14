@@ -52,7 +52,8 @@ def results():
                 continue
             if all(k in row for k in keys):
                 rows.append(row)
-                print(event["timestamp"], {k: row[k] for k in keys})
+                print(event["timestamp"], {k: row[k] for k in keys +
+                      ["PR", "RetrievalSeconds", "HarnessSeconds", "ToolCounts"] if k in row})
     if not rows:
         raise SystemExit("No completed review yet. Check GitHub delivery and Lambda logs.")
     print("Attempts", len(rows), "Averages", {k: round(sum(r[k] for r in rows)/len(rows), 3) for k in keys})

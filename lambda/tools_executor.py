@@ -1,5 +1,7 @@
 import hmac
+import json
 import os
+import time
 from typing import Any, Dict
 
 from shared.scope import signature, verify_scope
@@ -19,6 +21,19 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """Gateway supplies the input fields directly and the tool name in ClientContext."""
     name = context.client_context.custom["bedrockAgentCoreToolName"]
     operation = name.removeprefix("review___")
+    start = time.monotonic()
+    error = None
+    try:
+        return execute(operation, event)
+    except Exception as exc:
+        error = type(exc).__name__
+        raise
+    finally:
+        print(json.dumps({"event": "tool_execution", "tool": operation, "error": error,
+                          "durationMs": round((time.monotonic() - start) * 1000)}))
+
+
+def execute(operation, event):
     args = dict(event)
     if operation in {"analyze_complexity", "generate_unit_test", "suggest_refactor"}:
         return dispatch_operation(operation, args)

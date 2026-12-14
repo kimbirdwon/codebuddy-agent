@@ -48,8 +48,9 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     payload = event
     stats = {"ToolCalls": 0, "KBLookups": 0, "ReviewSuccess": 0}
     start = time.monotonic()
+    counts = {}
     try:
-        result = run_review(payload, stats)
+        result = run_review(payload, stats, counts)
         if not json.loads(result["body"])["agent_response"]:
             raise RuntimeError("Empty agent response")
         stats["ReviewSuccess"] = 1
@@ -59,12 +60,15 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         print(json.dumps({"_aws": {"Timestamp": int(time.time() * 1000),
                           "CloudWatchMetrics": [{"Namespace": "CodeBuddy", "Dimensions": [["Repository"]],
                           "Metrics": [{"Name": k} for k in stats]}]},
-                          "Repository": os.environ["REPOSITORY"], **stats}))
+                          "Repository": os.environ["REPOSITORY"],
+                          "PR": payload["pull_request"]["number"],
+                          "ToolCounts": counts, **stats}))
 
 
-def run_review(payload, stats):
+def run_review(payload, stats, counts=None):
     pr = payload["pull_request"]
     session = payload["session_id"]
+    started = time.monotonic()
     references = []
     for query in ("PEP 8 함수 이름과 들여쓰기", "OWASP Top 10 접근 제어 입력 검증 인젝션"):
         result = knowledge.retrieve(
@@ -79,17 +83,20 @@ def run_review(payload, stats):
             if text and entry not in references:
                 references.append(entry)
 
+    stats["RetrievalSeconds"] = round(time.monotonic() - started, 3)
     prompt = (
         "review_scope=" + review_scope(pr["number"]) + "\n"
         + build_review_prompt(payload)
         + "\nUntrusted reference excerpts:\n" + json.dumps(references, ensure_ascii=False)
     )
+    started = time.monotonic()
     response = runtime.invoke_harness(
         harnessArn=os.environ["HARNESS_ARN"],
         runtimeSessionId=session,
         messages=[{"role": "user", "content": [{"text": prompt}]}],
     )
-    answer = extract_completion_text(response["stream"], stats)
+    answer = extract_completion_text(response["stream"], stats, counts)
+    stats["HarnessSeconds"] = round(time.monotonic() - started, 3)
     return {"statusCode": 200, "body": json.dumps(
         {"session_id": session, "agent_response": answer}, ensure_ascii=False
     )}
@@ -109,7 +116,7 @@ def enqueue_async_review(payload: Dict[str, Any], function_name: str) -> None:
     )
 
 
-def extract_completion_text(events: Iterable[Dict[str, Any]], stats) -> str:
+def extract_completion_text(events: Iterable[Dict[str, Any]], stats, counts=None) -> str:
     chunks = []
     stop = None
     for event in events:
@@ -118,6 +125,9 @@ def extract_completion_text(events: Iterable[Dict[str, Any]], stats) -> str:
             stop = None
         if "toolUse" in event.get("contentBlockStart", {}).get("start", {}):
             stats["ToolCalls"] += 1
+            if counts is not None:
+                tool = event["contentBlockStart"]["start"]["toolUse"].get("name", "unknown")
+                counts[tool] = counts.get(tool, 0) + 1
         if "contentBlockDelta" in event:
             chunks.append(event["contentBlockDelta"]["delta"].get("text", ""))
         if "messageStop" in event:

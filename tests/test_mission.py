@@ -67,6 +67,22 @@ class Mission(unittest.TestCase):
         with self.assertRaises(ValueError):
             jira.issue_fields("Title", "Body", "Unknown", 7)
 
+    def test_count_repeated_requests_without_logging_arguments(self):
+        stats, counts = {"ToolCalls": 0}, {}
+        event = {"contentBlockStart": {"start": {"toolUse": {"name": "review___get_pull_request"}}}}
+        orchestrator.extract_completion_text([event, event] + answer("ok"), stats, counts)
+        self.assertEqual(counts, {"review___get_pull_request": 2})
+        self.assertEqual(stats["ToolCalls"], sum(counts.values()))
+
+    @patch("builtins.print")
+    def test_tool_error_log_redacts_input(self, log):
+        with patch.object(tools_executor, "analyze_complexity", side_effect=ValueError("private")):
+            with self.assertRaises(ValueError):
+                gateway("analyze_complexity", code="private")
+        line = log.call_args.args[0]
+        self.assertNotIn("private", line)
+        self.assertEqual(json.loads(line)["error"], "ValueError")
+
     @patch("shared.app.secret", return_value="fixture")
     @patch("tools.jira.secret", return_value='{"site":"demo.atlassian.net","email":"demo","token":"fixture"}')
     @patch("tools.jira.requests.post")
