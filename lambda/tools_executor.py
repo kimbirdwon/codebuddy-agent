@@ -1,4 +1,5 @@
 import json
+import os
 from typing import Any, Dict
 
 from tools.complexity import analyze_complexity
@@ -16,6 +17,15 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     try:
         operation = resolve_operation_name(event)
         arguments = extract_arguments(event)
+        if "owner" in arguments:
+            owner, repo = os.environ["REPOSITORY"].split("/")
+            if arguments["owner"] != owner or arguments.get("repo", repo) != repo:
+                raise PermissionError
+        if "pull_number" in arguments and str(arguments["pull_number"]) != event.get("sessionAttributes", {}).get("pr"):
+            raise PermissionError
+        if operation in {"send_slack_message", "/slack/message"}:
+            number = int(event["sessionAttributes"]["pr"])
+            arguments["text"] = f"CodeBuddy 리뷰 요청 · https://github.com/{os.environ['REPOSITORY']}/pull/{number}"
         result = dispatch_operation(operation, arguments)
         return action_group_response(event, 200, result)
     except Exception as exc:  # noqa: BLE001
@@ -24,7 +34,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             500,
             {
                 "error": type(exc).__name__,
-                "message": str(exc),
+                "message": "Tool execution failed",
             },
         )
 
@@ -83,6 +93,7 @@ def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
 def action_group_response(event: Dict[str, Any], status_code: int, payload: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "messageVersion": "1.0",
+        "sessionAttributes": event.get("sessionAttributes", {}),
         "response": {
             "actionGroup": event.get("actionGroup", "CodeBuddyTools"),
             "apiPath": event.get("apiPath", event.get("function", "/unknown")),

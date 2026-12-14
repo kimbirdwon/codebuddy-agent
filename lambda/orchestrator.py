@@ -8,6 +8,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError, EventStreamError
 
+from shared.app import accept
 from shared.review import build_review_prompt
 
 
@@ -20,9 +21,16 @@ lambda_client = boto3.client("lambda", region_name=os.getenv("AWS_REGION"))
 
 
 def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
-    payload = extract_request_payload(event)
-    if is_api_gateway_event(event) and not payload.get("_async_review"):
-        session_id = payload.get("session_id") or str(uuid.uuid4())
+    if is_api_gateway_event(event):
+        try:
+            payload = accept(event)
+        except PermissionError:
+            return {"statusCode": 403, "body": "Forbidden"}
+        except (ValueError, KeyError, TypeError):
+            return {"statusCode": 400, "body": "Invalid payload"}
+        if not payload:
+            return {"statusCode": 200, "body": "Ignored"}
+        session_id = str(uuid.uuid4())
         payload["session_id"] = session_id
         enqueue_async_review(payload, context.invoked_function_arn)
         return {
@@ -38,6 +46,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             ),
         }
 
+    payload = extract_request_payload(event)
     pr_context = build_pr_context(payload)
     prompt = build_agent_prompt(pr_context)
     session_id = payload.get("session_id") or str(uuid.uuid4())
@@ -53,6 +62,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 agentAliasId=os.environ["AGENT_ALIAS_ID"],
                 sessionId=session_id,
                 inputText=prompt,
+                sessionState={"sessionAttributes": {"pr": str(pr_context["pull_request"]["number"])}},
             )
             agent_text = extract_completion_text(response.get("completion", []))
             last_error = None

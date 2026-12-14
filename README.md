@@ -1,149 +1,45 @@
-# CodeBuddy Agent
+# CodeBuddy v2 · GitHub PR 리뷰 실습
 
-Amazon Bedrock 기반 GitHub Pull Request 자동 리뷰 프로젝트입니다.  
-CloudFormation 템플릿 1회 실행으로 전체 리소스를 배포하는 원클릭 방식으로 구성했습니다.
+2026년 6월의 [기본 구현](../../tree/7f1bf20)을 바탕으로 12월에 GitHub App 인증과 기존 Knowledge Base 연결을 추가한 브랜치입니다. 로컬 검증은 모의 호출로 진행하며 실제 AWS 배포 결과와 구분합니다.
 
-## 1. 개요
+## 리뷰 한 건의 흐름
 
-CodeBuddy는 생성된 GitHub PR을 입력으로 받아 다음 작업을 수행합니다.
+1. GitHub App이 PR 이벤트를 API Gateway의 POST /review로 전송합니다.
+2. Orchestrator Lambda가 원문 서명, 설치 ID, 저장소를 확인합니다. 열린 PR, 새 커밋, 다시 열린 PR, 리뷰 준비 완료 이벤트를 받아 비동기로 자신을 호출하고 202를 반환합니다. 초안은 건너뜁니다.
+3. Bedrock Agent가 변경 내역을 조회하고 연결된 Knowledge Base에서 팀 규칙을 찾도록 지시합니다. 실제 검색 여부와 도구 선택은 모델에 따라 달라지므로 실행 추적으로 확인합니다.
+4. Tools Lambda가 설치 토큰을 발급받아 지정한 저장소와 해당 PR 범위에서 작업합니다. Slack 알림 내용은 서버에서 PR 링크로 고정합니다.
 
-- PR 정보 조회
-- 코드 리뷰 결과 생성
-- 복잡도 분석
-- 단위 테스트 초안 생성
-- 리팩터링 제안
-- GitHub PR 댓글 등록
-- Slack 알림 전송
+[7개 도구의 OpenAPI 정의](docs/api-spec.yaml) · [검토 지침](docs/agent-instructions.md) · [배포 구성](cloudformation/template.yaml)
 
-## 2. 구조
+## 계정 없이 진행하는 실습
 
-```text
-codebuddy-agent/
-├── README.md
-├── cloudformation/
-│   └── template.yaml
-├── docs/
-│   ├── api-spec.yaml
-│   └── agent-instructions.md
-├── lambda/
-│   ├── orchestrator.py
-│   ├── tools_executor.py
-│   ├── tools/
-│   │   ├── github_pr.py
-│   │   ├── complexity.py
-│   │   ├── testgen.py
-│   │   └── refactor.py
-│   └── shared/
-│       ├── github_api.py
-│       └── review.py
-├── tests/
-│   └── test_review.py
-└── requirements.txt
-```
+Python 3.12 가상환경에서 프로젝트 루트를 기준으로 실행합니다.
 
-## 3. 배포 방법
+~~~powershell
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+~~~
 
-사전 준비:
+[실습 파일](tests/test_v2.py)의 delivery 함수에서 PR 번호를 7에서 8로 바꾸고 첫 테스트를 다시 실행해 보세요. 실패한 단언에서 Agent 세션에 전달된 번호를 확인합니다. 값을 되돌린 뒤 서명 후 본문에 공백을 추가한 테스트와 다른 PR에 댓글을 시도한 테스트를 비교합니다. 첫 사례는 수신 단계에서 403을 반환하고 두 번째는 도구 단계에서 댓글 호출을 차단합니다. 실제 GitHub와 AWS는 호출하지 않습니다.
 
-- AWS CLI 설정
-- GitHub Token
-- Slack Webhook URL
+## 별도 테스트 스택 배포
 
-배포 명령:
+[Bedrock Agents Classic 이용 조건](https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html)을 먼저 확인하세요. 2026년 7월 30일부터 신규 고객에게 제공되지 않습니다. 기존 사용 계정에서 서울 리전의 모델 접근 권한과 Agent 사용 가능 여부를 확인합니다.
 
-```powershell
-aws cloudformation deploy `
-  --template-file cloudformation/template.yaml `
-  --stack-name CodeBuddyDemoStack `
-  --parameter-overrides `
-    GitHubToken=YOUR_GITHUB_TOKEN `
-    SlackWebhookUrl=YOUR_SLACK_WEBHOOK_URL `
-  --capabilities CAPABILITY_NAMED_IAM `
-  --region ap-northeast-2
-```
+- 같은 리전에 스타일·보안 규칙 문서를 동기화한 Bedrock Knowledge Base를 준비합니다. 예시 규칙은 “PY-01 함수명에는 snake_case를 사용한다”입니다. KnowledgeBaseId에는 해당 KB ID를 입력합니다.
+- GitHub App에 Pull requests 읽기 및 쓰기 권한을 주고 Pull request 이벤트를 구독합니다. 테스트 저장소에 설치한 뒤 Repository(owner/repo), AppId, InstallationId를 준비합니다.
+- AWS Secrets Manager에 PEM 개인키, Webhook 공유 비밀, Slack 수신 URL을 각각 일반 문자열로 저장합니다. AppKeyArn, WebhookSecretArn, SlackSecretArn에는 전체 ARN을 입력합니다. 실제 키와 URL은 저장소에 넣지 않습니다.
+- AWS SAM CLI와 Docker가 필요합니다. 기존 6월 스택을 덮어쓰지 않도록 새 스택 이름을 사용합니다. AWS 사용료가 발생할 수 있습니다.
 
-위 명령 1회 실행으로 Bedrock Agent, Lambda, API Gateway, IAM Role을 포함한 전체 리소스를 배포합니다.
+~~~powershell
+sam build --use-container --template-file cloudformation/template.yaml
+sam deploy --guided --stack-name codebuddy-v2 --region ap-northeast-2 --capabilities CAPABILITY_IAM
+~~~
 
-배포 리소스:
+출력된 ReviewApiUrl을 GitHub App Webhook URL로 설정하고 JSON 형식을 선택합니다. 테스트 PR에 getUserName 함수를 추가합니다. GitHub 전송 기록의 202, Lambda 실행 로그, PR 댓글의 PY-01 근거, Slack 링크를 차례로 확인합니다. 202는 요청 접수만 뜻합니다. 규칙이 보이지 않으면 Bedrock 콘솔에서 같은 입력으로 Agent 추적을 열어 검색 결과를 확인합니다.
 
-- Bedrock Agent
-- Bedrock Agent Alias
-- Bedrock Action Group
-- Tools Executor Lambda
-- Orchestrator Lambda
-- API Gateway
-- IAM Role
+## 검토 범위와 제한
 
-출력값 확인:
-
-```powershell
-aws cloudformation describe-stacks `
-  --stack-name CodeBuddyDemoStack `
-  --region ap-northeast-2 `
-  --query "Stacks[0].Outputs" `
-  --output table
-```
-
-## 4. 사용 방법
-
-PR 생성은 사용자가 직접 수행합니다.
-
-배포 후 `ReviewApiUrl`로 PR 정보를 전달하면 자동 리뷰를 수행합니다.
-
-요청 예시:
-
-```json
-{
-  "repository": {
-    "full_name": "kimbirdwon/codebuddy-agent"
-  },
-  "pull_request": {
-    "number": 1,
-    "title": "CodeBuddy test PR",
-    "html_url": "https://github.com/kimbirdwon/codebuddy-agent/pull/1",
-    "body": "PR for testing Bedrock Agent review",
-    "user": {
-      "login": "kimbirdwon"
-    },
-    "base": {
-      "ref": "main"
-    },
-    "head": {
-      "ref": "feature/codebuddy-test"
-    }
-  },
-  "files": [
-    {
-      "filename": "README.md",
-      "additions": 1,
-      "deletions": 0
-    }
-  ]
-}
-```
-
-## 5. API 문서
-
-Review API:
-
-- Method: `POST`
-- Path: `/review`
-- Content-Type: `application/json`
-
-Action Group API:
-
-- `get_pull_request`
-- `list_repositories`
-- `post_pr_comment`
-- `send_slack_message`
-- `analyze_complexity`
-- `generate_unit_test`
-- `suggest_refactor`
-
-상세 스키마는 [docs/api-spec.yaml](C:/git_clone/codebuddy-agent/docs/api-spec.yaml)에 정의되어 있습니다.
-
-## 6. 테스트
-
-```powershell
-python -m unittest discover -s tests -p "test_*.py"
-```
+- 패치는 첫 20개 파일, 합계 10,000자까지 전달합니다. 누락되면 incomplete 값으로 표시합니다.
+- PR 댓글 및 Slack 전송은 Agent의 도구 선택에 달려 있습니다. 재전송이나 재시도 시 중복 방지 기능은 없습니다. 실습 전용 저장소와 채널을 사용하세요.
+- 배포 템플릿에 포함한 OpenAPI 스키마와 docs/api-spec.yaml은 함께 수정합니다. 테스트가 두 파일의 일치 여부를 확인합니다.

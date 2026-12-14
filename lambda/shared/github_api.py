@@ -27,11 +27,20 @@ class GitHubClient:
     def get_pull_request(self, owner: str, repo: str, pull_number: int) -> Dict[str, Any]:
         pr = self._request("GET", f"/repos/{owner}/{repo}/pulls/{pull_number}")
         files = self._request("GET", f"/repos/{owner}/{repo}/pulls/{pull_number}/files")
-        comments = self._request("GET", f"/repos/{owner}/{repo}/issues/{pull_number}/comments")
+        # Limit the action response. Never silently treat omitted changes as reviewed.
+        changes = []
+        remaining = 10000
+        incomplete = pr.get("changed_files", len(files)) > len(files)
+        for item in files[:20]:
+            patch = item.get("patch") or ""
+            excerpt = patch[:remaining]
+            remaining -= len(excerpt)
+            incomplete |= not patch or excerpt != patch
+            changes.append({"filename": item["filename"], "patch": excerpt})
         return {
-            "pull_request": pr,
-            "files": files,
-            "existing_comments": comments,
+            "number": pull_number,
+            "files": changes,
+            "incomplete": incomplete or len(files) > len(changes),
         }
 
     def list_repositories(self, owner: str) -> Dict[str, Any]:

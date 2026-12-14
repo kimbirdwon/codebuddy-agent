@@ -6,6 +6,9 @@ dist/
 build/
 *.zip
 env.json
+.aws-sam/
+samconfig.toml
+*.pem
 coverage.xml
 payload.json
 response.json

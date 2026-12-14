@@ -7,7 +7,7 @@ paths:
   /pull-request:
     post:
       operationId: get_pull_request
-      description: Get GitHub pull request details, changed files, and existing comments.
+      description: Get changed files and bounded patch excerpts. Check incomplete before reviewing.
       requestBody:
         required: true
         content:
