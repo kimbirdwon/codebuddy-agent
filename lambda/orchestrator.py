@@ -2,6 +2,7 @@ import json
 import os
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Iterable
 
 import boto3
@@ -65,16 +66,18 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                           "ToolCounts": counts, **stats}))
 
 
-def run_review(payload, stats, counts=None):
-    pr = payload["pull_request"]
-    session = payload["session_id"]
-    started = time.monotonic()
-    references = []
-    for query in ("PEP 8 함수 이름과 들여쓰기", "OWASP Top 10 접근 제어 입력 검증 인젝션"):
-        result = knowledge.retrieve(
+def retrieve_references(stats):
+    def fetch(query):
+        return knowledge.retrieve(
             knowledgeBaseId=os.environ["KB_ID"], retrievalQuery={"text": query},
             retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": 3}},
         )
+
+    queries = ("PEP 8 함수 이름과 들여쓰기", "OWASP Top 10 접근 제어 입력 검증 인젝션")
+    references = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(fetch, queries))
+    for result in results:
         stats["KBLookups"] += 1
         for item in result["retrievalResults"]:
             uri = item.get("location", {}).get("s3Location", {}).get("uri", "")
@@ -83,6 +86,14 @@ def run_review(payload, stats, counts=None):
             if text and entry not in references:
                 references.append(entry)
 
+    return references
+
+
+def run_review(payload, stats, counts=None):
+    pr = payload["pull_request"]
+    session = payload["session_id"]
+    started = time.monotonic()
+    references = retrieve_references(stats)
     stats["RetrievalSeconds"] = round(time.monotonic() - started, 3)
     prompt = (
         "review_scope=" + review_scope(pr["number"]) + "\n"

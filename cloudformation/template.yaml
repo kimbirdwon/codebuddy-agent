@@ -321,6 +321,9 @@ Resources:
                       code:
                         Type: string
                         Description: Source code to analyze.
+                      include_suggestions:
+                        Type: boolean
+                        Description: Include pytest and refactoring suggestions in one review call.
                 - Name: generate_unit_test
                   Description: Generate pytest cases for Python source and return test_code.
                   InputSchema:
@@ -430,13 +433,17 @@ Resources:
             Fetch get_pull_request and follow next_chunk until null. Declare skipped
             files or incomplete evidence. Cite only rules present in the supplied excerpts.
             For empty changes say 변경 사항이 없습니다. For complete Python functions
-            use analyze_complexity, generate_unit_test and suggest_refactor when relevant.
+            call analyze_complexity with include_suggestions=true once per distinct snippet.
+            It returns Radon results, test_code and suggestion. Reuse them. Only request
+            separate generation for missing results. Report analysis_errors explicitly.
+            Do not repeat successful calls or retry writes after ambiguous failures.
             Call create_jira_ticket once for confirmed actionable defects only, never
             for style alone. Include a returned issue key in the review if available.
-            Post one concise Korean review with findings, evidence and suggested tests
+            Keep Jira details brief. Post one concise Korean review with findings,
+            rule sources, one minimal fix and representative pytest cases
             using post_pr_comment. Pass its receipt to send_slack_message with a
             Korean summary without links, code or secrets. Report actual tool failures.
-            Finish with a brief nonempty status message.
+            Finish with one status sentence. Do not repeat the review.
   Review:
     DependsOn: InitialSync
     Type: AWS::Serverless::Function

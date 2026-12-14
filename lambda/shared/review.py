@@ -68,7 +68,7 @@ def estimate_complexity(code: str) -> Dict[str, Any]:
 def invoke_text_model(prompt: str, *, temperature: float, max_tokens: int, model_id: str = DEFAULT_TOOL_MODEL_ID) -> str:
     import boto3
 
-    client = boto3.client("bedrock-runtime", region_name=os.getenv("AWS_REGION"))
+    client = boto3.session.Session().client("bedrock-runtime", region_name=os.getenv("AWS_REGION"))
     response = client.converse(
         modelId=model_id,
         inferenceConfig={"temperature": temperature, "maxTokens": max_tokens},
@@ -94,7 +94,7 @@ def generate_unit_test_prompt(code: str) -> str:
 경계값 테스트 (0, None, 빈 리스트)
 예외 상황 테스트
 pytest 스타일 사용
-테스트 코드만 출력하세요 (설명 없이).
+중복 없이 핵심 사례만 작성하고 테스트 코드만 출력하세요 (설명 없이).
 """
 
 
@@ -108,6 +108,7 @@ def generate_refactor_prompt(code: str, focus: str) -> str:
 ```
 리팩토링 목표: {focus}
 
+개선 코드는 한 번만 작성하고 분석과 변경 이유는 각각 한 문장으로 제한하세요.
 제안 형식:
 
 문제점 분석

@@ -2,6 +2,7 @@ import hmac
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict
 
 from shared.scope import signature, verify_scope
@@ -61,6 +62,38 @@ def execute(operation, event):
     return result
 
 
+def analyze_with_suggestions(code):
+    result = analyze_complexity(code)
+    failures = {}
+
+    def generate(name, fn):
+        started = time.monotonic()
+        error = None
+        try:
+            output = fn(code)
+            if not output or not all(output.values()):
+                raise ValueError("Empty model output")
+            return output
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            print(json.dumps({"event": "analysis_step", "tool": name, "error": error,
+                              "durationMs": round((time.monotonic() - started) * 1000)}))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [(name, pool.submit(generate, name, fn)) for name, fn in (
+            ("generate_unit_test", generate_unit_test), ("suggest_refactor", suggest_refactor))]
+        for name, future in jobs:
+            try:
+                result.update(future.result())
+            except Exception as exc:
+                failures[name] = type(exc).__name__
+    if failures:
+        result["analysis_errors"] = failures
+    return result
+
+
 def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if operation in {"get_pull_request", "/pull-request"}:
         return get_pull_request(args["owner"], args["repo"], int(args["pull_number"]), int(args.get("chunk", 0)))
@@ -76,6 +109,8 @@ def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return send_slack_message(args["text"])
 
     if operation in {"analyze_complexity", "/complexity/analyze"}:
+        if args.get("include_suggestions") is True:
+            return analyze_with_suggestions(args["code"])
         return analyze_complexity(args["code"])
 
     if operation in {"generate_unit_test", "/unit-test/generate"}:

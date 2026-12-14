@@ -115,6 +115,9 @@ paths:
                 code:
                   type: string
                   description: Source code to analyze.
+                include_suggestions:
+                  type: boolean
+                  description: Include pytest and refactoring suggestions in one review call.
       responses:
         "200":
           description: Successful response.

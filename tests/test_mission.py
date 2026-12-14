@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import unittest
+from threading import Barrier
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -66,6 +67,41 @@ class Mission(unittest.TestCase):
     def test_invalid_priority(self):
         with self.assertRaises(ValueError):
             jira.issue_fields("Title", "Body", "Unknown", 7)
+
+    def test_parallel_retrieval_preserves_order(self):
+        gate = Barrier(2, timeout=3)
+        def fetch(**kwargs):
+            gate.wait()
+            name = kwargs["retrievalQuery"]["text"].split()[0]
+            return {"retrievalResults": [{"content": {"text": name}}] * 2}
+        stats = {"KBLookups": 0}
+        with patch.object(orchestrator.knowledge, "retrieve", side_effect=fetch):
+            rows = orchestrator.retrieve_references(stats)
+        self.assertEqual([r["text"] for r in rows], ["PEP", "OWASP"])
+        self.assertEqual(stats["KBLookups"], 2)
+
+    def test_combined_analysis_is_optional_and_parallel(self):
+        gate = Barrier(2, timeout=3)
+        def generate(key):
+            def task(code):
+                gate.wait()
+                return {key: code}
+            return task
+        code = "def price(): return 1"
+        with patch.object(tools_executor, "generate_unit_test", side_effect=generate("test_code")) as test, \
+             patch.object(tools_executor, "suggest_refactor", side_effect=generate("suggestion")) as fix:
+            basic = gateway("analyze_complexity", code=code)
+            combined = gateway("analyze_complexity", code=code, include_suggestions=True)
+        test.assert_called_once_with(code)
+        fix.assert_called_once_with(code)
+        self.assertEqual(combined, dict(basic, test_code=code, suggestion=code))
+
+    def test_partial_generation_keeps_successful_output(self):
+        with patch.object(tools_executor, "generate_unit_test", side_effect=TimeoutError("private")), \
+             patch.object(tools_executor, "suggest_refactor", return_value={"suggestion":"fix"}):
+            result = gateway("analyze_complexity", code="def f(): pass", include_suggestions=True)
+        self.assertEqual(result["analysis_errors"], {"generate_unit_test": "TimeoutError"})
+        self.assertEqual(result["suggestion"], "fix")
 
     def test_count_repeated_requests_without_logging_arguments(self):
         stats, counts = {"ToolCalls": 0}, {}

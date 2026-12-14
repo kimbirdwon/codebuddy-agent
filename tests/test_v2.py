@@ -112,7 +112,7 @@ class ReviewDemo(unittest.TestCase):
                 self.assertNotIn(unsafe, send.call_args.args[0])
                 self.assertIn("PR에서 확인", send.call_args.args[0])
 
-    @patch("boto3.client")
+    @patch("boto3.session.Session.client")
     def test_bedrock_tool_contracts(self, client):
         converse = client.return_value.converse
         converse.return_value = {"output": {"message": {"content": [{"text": "answer"}]}}}
