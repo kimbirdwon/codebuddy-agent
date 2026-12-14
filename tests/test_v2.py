@@ -76,12 +76,46 @@ class ReviewDemo(unittest.TestCase):
             self.assertNotEqual(tools_executor.handler(event, None)["response"]["httpStatusCode"], 200)
             post.assert_not_called()
 
-    def test_slack_contains_only_fixed_link(self):
+    def test_slack_summary(self):
         event = {"apiPath": "/slack/message", "sessionAttributes": {"pr": "7", "commentPosted": "true"},
-                 "body": {"text": "private diff"}}
+                 "body": {"text": "경계값 확인 " * 60}}
         with patch.object(tools_executor, "send_slack_message", return_value={}) as send:
             tools_executor.handler(event, None)
-            send.assert_called_once_with("CodeBuddy 리뷰 완료 · https://github.com/demo/app/pull/7")
+            message = send.call_args.args[0]
+            self.assertIn("https://github.com/demo/app/pull/7", message)
+            self.assertIn("상태: success", message)
+            self.assertEqual(len(message.split("요약: ")[1]), 200)
+            for unsafe in ["password=example", "<!channel>", "https://example.org", "ghp_example"]:
+                event["body"]["text"] = unsafe
+                tools_executor.handler(event, None)
+                self.assertNotIn(unsafe, send.call_args.args[0])
+                self.assertIn("PR에서 확인", send.call_args.args[0])
+
+    @patch("boto3.client")
+    def test_bedrock_tool_contracts(self, client):
+        converse = client.return_value.converse
+        converse.return_value = {"output": {"message": {"content": [{"text": "answer"}]}}}
+        for path, key, temp, limit, cues in [
+            ("/unit-test/generate", "test_code", 0.2, 2000, ["pytest", "경계값", "예외 상황"]),
+            ("/refactor/suggest", "suggestion", 0.3, 3000, ["maintainability", "문제점 분석", "변경 이유"]),
+        ]:
+            result = tools_executor.dispatch_operation(path, {"code": "def f(): pass"})
+            self.assertEqual(result, {key: "answer"})
+            call = converse.call_args.kwargs
+            self.assertEqual(call["inferenceConfig"], {"temperature": temp, "maxTokens": limit})
+            for cue in cues:
+                self.assertIn(cue, call["messages"][0]["content"][0]["text"])
+
+    def test_pr_statistics_and_patch(self):
+        pr = {"title": "Test", "user": {"login": "alice"}, "additions": 5, "deletions": 2,
+              "changed_files": 1, "diff_url": "demo.diff"}
+        client = GitHubClient()
+        with patch.object(client, "_request", side_effect=[pr, [{"filename": "a.py", "patch": "+abc"}]]):
+            result = client.get_pull_request("demo", "app", 7)
+        self.assertEqual(result["author"], "alice")
+        self.assertEqual(result["files"][0]["patch"], "+abc")
+        for key in ("title", "additions", "deletions", "changed_files", "diff_url"):
+            self.assertEqual(result[key], pr[key])
 
     def test_partial_diff(self):
         client = GitHubClient()

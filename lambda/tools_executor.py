@@ -7,6 +7,7 @@ from tools.github_pr import (
     get_pull_request,
     post_pr_comment,
     send_slack_message,
+    review_notification,
 )
 from tools.jira import create_jira_ticket
 from tools.refactor import suggest_refactor
@@ -28,7 +29,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             if attrs.get("commentPosted") != "true":
                 raise ValueError("Post the review before notifying Slack")
             number = int(attrs["pr"])
-            arguments["text"] = f"CodeBuddy 리뷰 완료 · https://github.com/{os.environ['REPOSITORY']}/pull/{number}"
+            arguments["text"] = review_notification(number, arguments["text"])
         if operation in {"create_jira_ticket", "/jira/ticket"}:
             arguments["number"] = int(attrs["pr"])
         result = dispatch_operation(operation, arguments)
@@ -90,10 +91,10 @@ def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return analyze_complexity(args["code"])
 
     if operation in {"generate_unit_test", "/unit-test/generate"}:
-        return generate_unit_test(args["code"], args.get("language", "python"))
+        return generate_unit_test(args["code"])
 
     if operation in {"suggest_refactor", "/refactor/suggest"}:
-        return suggest_refactor(args["code"], args.get("goals", ""))
+        return suggest_refactor(args["code"], args.get("focus", "maintainability"))
 
     raise ValueError(f"Unsupported operation: {operation}")
 

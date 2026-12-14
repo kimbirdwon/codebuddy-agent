@@ -31,8 +31,19 @@ def choose(value):
     return "small"
 """
         )
-        self.assertEqual(result["summary"]["function_count"], 1)
+        self.assertEqual(result["summary"]["total_functions"], 1)
         self.assertGreaterEqual(result["summary"]["max_complexity"], 3)
+
+    def test_radon_threshold_and_average(self):
+        code = "def first(x):\n" + "    if x: pass\n" * 9
+        code += "def second(x):\n" + "    if x: pass\n" * 10
+        result = review.estimate_complexity(code)
+        first, second = result["details"]
+        self.assertEqual((first["rank"], second["rank"]), ("B", "C"))
+        self.assertEqual((second["start_line"], second["end_line"]), (11, 21))
+        self.assertEqual(result["summary"]["high_complexity_functions"], [second])
+        self.assertEqual(result["summary"]["average_complexity"], 10.5)
+        self.assertEqual(review.estimate_complexity("")["summary"]["average_complexity"], 0)
 
     def test_build_review_prompt_includes_repo_and_pr(self):
         prompt = review.build_review_prompt(

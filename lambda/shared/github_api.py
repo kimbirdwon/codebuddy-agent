@@ -47,9 +47,23 @@ class GitHubClient:
         if not 0 <= chunk < len(pages):
             raise ValueError("Invalid chunk")
         more = chunk + 1 < len(pages)
-        return {"number": pull_number, "files": pages[chunk], "skipped": skipped,
-                "next_chunk": chunk + 1 if more else None,
-                "incomplete": more or omitted or bool(skipped)}
+        return {
+            "number": pull_number,
+            "title": pr.get("title"),
+            "body": pr.get("body") or "",
+            "state": pr.get("state"),
+            "author": (pr.get("user") or {}).get("login"),
+            "created_at": pr.get("created_at"),
+            "updated_at": pr.get("updated_at"),
+            "changed_files": pr.get("changed_files", len(files)),
+            "additions": pr.get("additions"),
+            "deletions": pr.get("deletions"),
+            "diff_url": pr.get("diff_url"),
+            "files": pages[chunk],
+            "skipped": skipped,
+            "next_chunk": chunk + 1 if more else None,
+            "incomplete": more or omitted or bool(skipped),
+        }
 
     def post_pull_request_comment(self, owner: str, repo: str, pull_number: int, body: str) -> Dict[str, Any]:
         comment = self._request(

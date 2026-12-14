@@ -7,7 +7,7 @@ paths:
   /pull-request:
     post:
       operationId: get_pull_request
-      description: Get changed files and bounded patch excerpts. Check incomplete before reviewing.
+      description: Get PR metadata, change statistics and bounded patch excerpts. Check incomplete before reviewing.
       requestBody:
         required: true
         content:
@@ -90,7 +90,7 @@ paths:
               properties:
                 text:
                   type: string
-                  description: Slack message text.
+                  description: Korean review summary only, up to 200 characters. No code, URLs, personal data or secrets.
       responses:
         "200":
           description: Successful response.
@@ -102,7 +102,7 @@ paths:
   /complexity/analyze:
     post:
       operationId: analyze_complexity
-      description: Analyze code complexity for a code snippet.
+      description: Analyze complete Python source with Radon. Return summary and details, flag complexity above 10.
       requestBody:
         required: true
         content:
@@ -115,9 +115,6 @@ paths:
                 code:
                   type: string
                   description: Source code to analyze.
-                language:
-                  type: string
-                  description: Programming language of the source code.
       responses:
         "200":
           description: Successful response.
@@ -129,7 +126,7 @@ paths:
   /unit-test/generate:
     post:
       operationId: generate_unit_test
-      description: Generate a unit test draft for the given code.
+      description: Generate pytest cases for Python source and return test_code.
       requestBody:
         required: true
         content:
@@ -142,9 +139,6 @@ paths:
                 code:
                   type: string
                   description: Source code to generate tests for.
-                language:
-                  type: string
-                  description: Programming language of the source code.
       responses:
         "200":
           description: Successful response.
@@ -169,9 +163,9 @@ paths:
                 code:
                   type: string
                   description: Source code to refactor.
-                goals:
+                focus:
                   type: string
-                  description: Refactoring goals such as readability or maintainability.
+                  description: Refactoring focus (readability, performance or maintainability). Defaults to maintainability.
       responses:
         "200":
           description: Successful response.

@@ -31,16 +31,16 @@
   - 파라미터: `text`
 
 - `analyze_complexity`
-  - 코드 복잡도를 분석합니다.
+  - 완전한 Python 소스를 Radon으로 분석합니다. 평균·최대 복잡도와 10 초과 목록, 등급을 확인합니다.
   - 파라미터: `code`
 
 - `generate_unit_test`
   - 코드에 대한 단위 테스트 초안을 생성합니다.
-  - 파라미터: `code`, 선택 파라미터 `language`
+  - 파라미터: `code`
 
 - `suggest_refactor`
   - 코드 리팩터링 제안을 생성합니다.
-  - 파라미터: `code`, 선택 파라미터 `goals`
+  - 파라미터: `code`, 선택 파라미터 `focus` (기본 maintainability)
 
 ## 도구 사용 규칙
 
@@ -50,7 +50,7 @@
 4. 복잡도 판단이 필요하면 `analyze_complexity`를 사용합니다.
 5. 테스트 보강이 필요하면 `generate_unit_test`를 사용합니다.
 6. 구조 개선이 필요하면 `suggest_refactor`를 사용합니다.
-7. 근거가 있는 결함에는 Jira 키를 포함합니다. 리뷰 댓글을 등록한 뒤 Slack으로 링크를 보냅니다.
+7. 근거가 있는 결함에는 Jira 키를 포함합니다. 리뷰 댓글을 등록한 뒤 Slack으로 PR 링크와 상태, 최대 200자의 한국어 요약을 보냅니다. 코드, 링크, 개인정보, 비밀값은 요약에 넣지 않습니다.
 
 ## 응답 형식
 

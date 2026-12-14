@@ -131,7 +131,8 @@ Resources:
         actionable bug only, call create_jira_ticket once with a brief sanitized summary.
         Do not create tickets for style issues. Include the returned issue key if available.
         Post one Korean PR comment with evidence, proposed tests and refactoring, then
-        call send_slack_message. Never claim success for a failed tool or expose secrets.
+        call send_slack_message with a short Korean summary free of code and links.
+        Never claim success for a failed tool or expose secrets.
       KnowledgeBases:
         - KnowledgeBaseId: !Ref KnowledgeBaseId
           Description: Search team coding conventions and security guidelines during every PR review.
@@ -151,7 +152,7 @@ Resources:
                 /pull-request:
                   post:
                     operationId: get_pull_request
-                    description: Get changed files and bounded patch excerpts. Check incomplete before reviewing.
+                    description: Get PR metadata, change statistics and bounded patch excerpts. Check incomplete before reviewing.
                     requestBody:
                       required: true
                       content:
@@ -234,7 +235,7 @@ Resources:
                             properties:
                               text:
                                 type: string
-                                description: Slack message text.
+                                description: Korean review summary only, up to 200 characters. No code, URLs, personal data or secrets.
                     responses:
                       "200":
                         description: Successful response.
@@ -246,7 +247,7 @@ Resources:
                 /complexity/analyze:
                   post:
                     operationId: analyze_complexity
-                    description: Analyze code complexity for a code snippet.
+                    description: Analyze complete Python source with Radon. Return summary and details, flag complexity above 10.
                     requestBody:
                       required: true
                       content:
@@ -259,9 +260,6 @@ Resources:
                               code:
                                 type: string
                                 description: Source code to analyze.
-                              language:
-                                type: string
-                                description: Programming language of the source code.
                     responses:
                       "200":
                         description: Successful response.
@@ -273,7 +271,7 @@ Resources:
                 /unit-test/generate:
                   post:
                     operationId: generate_unit_test
-                    description: Generate a unit test draft for the given code.
+                    description: Generate pytest cases for Python source and return test_code.
                     requestBody:
                       required: true
                       content:
@@ -286,9 +284,6 @@ Resources:
                               code:
                                 type: string
                                 description: Source code to generate tests for.
-                              language:
-                                type: string
-                                description: Programming language of the source code.
                     responses:
                       "200":
                         description: Successful response.
@@ -313,9 +308,9 @@ Resources:
                               code:
                                 type: string
                                 description: Source code to refactor.
-                              goals:
+                              focus:
                                 type: string
-                                description: Refactoring goals such as readability or maintainability.
+                                description: Refactoring focus (readability, performance or maintainability). Defaults to maintainability.
                     responses:
                       "200":
                         description: Successful response.
