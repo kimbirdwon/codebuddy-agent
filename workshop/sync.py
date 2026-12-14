@@ -18,14 +18,19 @@ def main():
     agent = boto3.client("bedrock-agent")
     ids = dict(knowledgeBaseId=cfg.knowledge_base, dataSourceId=cfg.data_source)
     source = agent.get_data_source(**ids)["dataSource"]["dataSourceConfiguration"]["s3Configuration"]
-    prefix = (dest.path.strip("/") + "/codebuddy/").lstrip("/")
-    if not source["bucketArn"].endswith(":::" + dest.netloc) or not any(
-        prefix.startswith(p) for p in source.get("inclusionPrefixes") or [""]
+    root = Path(__file__).resolve().parents[1] / "knowledge"
+    prefix = (dest.path.strip("/") + "/").lstrip("/")
+    keys = {prefix + path: root / path for path in (
+        "style-guides/pep8.txt", "security/owasp-top10.txt"
+    )}
+    allowed = tuple(source.get("inclusionPrefixes") or [""])
+    if not source["bucketArn"].endswith(":::" + dest.netloc) or not all(
+        key.startswith(allowed) for key in keys
     ):
         args.error("Destination outside this knowledge base data source")
     s3 = boto3.client("s3")
-    for file in sorted((Path(__file__).resolve().parents[1] / "knowledge").glob("*.md")):
-        s3.put_object(Bucket=dest.netloc, Key=prefix + file.name, Body=file.read_bytes())
+    for key, file in keys.items():
+        s3.put_object(Bucket=dest.netloc, Key=key, Body=file.read_bytes())
     print(agent.start_ingestion_job(**ids)["ingestionJob"]["ingestionJobId"])
 
 

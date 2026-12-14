@@ -9,11 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lambda"))
 from shared.github_api import GitHubClient
 from tools import jira
 import tools_executor
-from test_v2 import orchestrator, delivery
+from test_v2 import orchestrator, delivery, gateway, answer, scope
 
 
-@patch.dict(os.environ, REPOSITORY="demo/app", INSTALLATION_ID="42", AGENT_ID="demo",
-            AGENT_ALIAS_ID="test", JIRA_PROJECT="LAB")
+@patch.dict(os.environ, REPOSITORY="demo/app", INSTALLATION_ID="42", HARNESS_ARN="demo",
+            KB_ID="test", JIRA_PROJECT="LAB")
 class Mission(unittest.TestCase):
     def test_chunks(self):
         client = GitHubClient()
@@ -41,17 +41,21 @@ class Mission(unittest.TestCase):
         }):
             self.assertEqual(orchestrator.handler(event, None)["statusCode"], 400)
 
-    def test_slack_before_comment(self):
-        event = {"apiPath": "/slack/message", "sessionAttributes": {"pr": "7"}}
+    @patch("shared.app.secret", return_value="fixture")
+    def test_slack_before_comment(self, secret):
         with patch.object(tools_executor, "send_slack_message") as send:
-            self.assertNotEqual(tools_executor.handler(event, None)["response"]["httpStatusCode"], 200)
+            with self.assertRaises(PermissionError):
+                gateway("send_slack_message", review_scope=scope.review_scope(7), text="hi")
             send.assert_not_called()
 
-    def test_metrics_decode_split_utf8(self):
-        stats = {"KBLookups": 0, "ToolCalls": 0}
-        data = "리뷰".encode()
-        events = [{"chunk": {"bytes": data[:1]}}, {"chunk": {"bytes": data[1:]}}]
+    def test_metrics_decode_stream(self):
+        stats = {"ToolCalls": 0}
+        events = [{"contentBlockStart": {"start": {"toolUse": {}}}}] + answer("리뷰")
         self.assertEqual(orchestrator.extract_completion_text(events, stats), "리뷰")
+        self.assertEqual(stats["ToolCalls"], 1)
+        for event in [{"runtimeClientError": {}}, {"messageStop": {"stopReason": "timeout_exceeded"}}]:
+            with self.assertRaises(RuntimeError):
+                orchestrator.extract_completion_text([event], stats)
 
     def test_invalid_priority(self):
         with self.assertRaises(ValueError):
@@ -67,26 +71,19 @@ class Mission(unittest.TestCase):
         post.return_value.json.return_value = {"key": "LAB-1"}
 
         def simulate(**kwargs):
-            attrs = kwargs["sessionState"]["sessionAttributes"]
-            trace = [{"knowledgeBaseLookupInput": {}}]
-            for path, body in [
-                ("/jira/ticket", {"summary": "Empty input", "description": "Division by zero"}),
-                ("/pull-request/comment", {"owner": "demo", "repo": "app", "pull_number": 7,
-                                           "body": "SEC-01 · LAB-1"}),
-                ("/slack/message", {"text": "ignored"}),
-            ]:
-                event = {"sessionAttributes": attrs, "apiPath": path, "body": body}
-                response = tools_executor.handler(event, None)
-                self.assertEqual(response["response"]["httpStatusCode"], 200)
-                attrs = response["sessionAttributes"]
-                trace.append({"actionGroupInvocationInput": {}})
-            events = [{"trace": {"trace": {"orchestrationTrace": {"invocationInput": item}}}} for item in trace]
-            return {"completion": events + [{"chunk": {"bytes": b"ok"}}]}
+            token = kwargs["messages"][0]["content"][0]["text"].splitlines()[0].split("=")[1]
+            issue = gateway("create_jira_ticket", review_scope=token, summary="Empty input",
+                            description="Division by zero")
+            result = gateway("post_pr_comment", review_scope=token, owner="demo", repo="app",
+                             pull_number=7, body="PEP 8 · " + issue["key"])
+            gateway("send_slack_message", review_scope=token, text="완료", receipt=result["receipt"])
+            return {"stream": answer("ok")}
 
         with patch.object(orchestrator, "lambda_client") as queue, patch.object(
-            orchestrator, "bedrock_agent_runtime"
+            orchestrator, "runtime"
         ) as runtime:
-            runtime.invoke_agent.side_effect = simulate
+            orchestrator.knowledge.retrieve.return_value = {"retrievalResults": []}
+            runtime.invoke_harness.side_effect = simulate
             orchestrator.handler(delivery(), Mock(invoked_function_arn="local"))
             job = json.loads(queue.invoke.call_args.kwargs["Payload"])
             self.assertEqual(orchestrator.handler(job, None)["statusCode"], 200)

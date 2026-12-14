@@ -1,7 +1,8 @@
-import json
+import hmac
 import os
 from typing import Any, Dict
 
+from shared.scope import signature, verify_scope
 from tools.complexity import analyze_complexity
 from tools.github_pr import (
     get_pull_request,
@@ -15,62 +16,34 @@ from tools.testgen import generate_unit_test
 
 
 def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
-    try:
-        operation = resolve_operation_name(event)
-        arguments = extract_arguments(event)
-        attrs = event.get("sessionAttributes", {})
-        if "owner" in arguments:
-            owner, repo = os.environ["REPOSITORY"].split("/")
-            if arguments["owner"] != owner or arguments.get("repo", repo) != repo:
-                raise PermissionError
-        if "pull_number" in arguments and str(arguments["pull_number"]) != event.get("sessionAttributes", {}).get("pr"):
-            raise PermissionError
-        if operation in {"send_slack_message", "/slack/message"}:
-            if attrs.get("commentPosted") != "true":
-                raise ValueError("Post the review before notifying Slack")
-            number = int(attrs["pr"])
-            arguments["text"] = review_notification(number, arguments["text"])
-        if operation in {"create_jira_ticket", "/jira/ticket"}:
-            arguments["number"] = int(attrs["pr"])
-        result = dispatch_operation(operation, arguments)
-        if operation in {"post_pr_comment", "/pull-request/comment"}:
-            event = {**event, "sessionAttributes": {**attrs, "commentPosted": "true"}}
-        return action_group_response(event, 200, result)
-    except Exception as exc:  # noqa: BLE001
-        return action_group_response(
-            event,
-            500,
-            {
-                "error": type(exc).__name__,
-                "message": "Tool execution failed",
-            },
-        )
-
-
-def resolve_operation_name(event: Dict[str, Any]) -> str:
-    return event.get("function") or event.get("action") or event.get("operation") or event.get("apiPath", "")
-
-
-def extract_arguments(event: Dict[str, Any]) -> Dict[str, Any]:
-    payload: Dict[str, Any] = {}
-    for item in event.get("parameters", []):
-        payload[item["name"]] = item.get("value")
-
-    body = (
-        event.get("requestBody", {})
-        .get("content", {})
-        .get("application/json", {})
-        .get("properties", [])
-    )
-    for item in body:
-        payload[item["name"]] = item.get("value")
-
-    if not payload and "body" in event:
-        if isinstance(event["body"], str):
-            payload = json.loads(event["body"])
-        elif isinstance(event["body"], dict):
-            payload = dict(event["body"])
-    return payload
+    """Gateway supplies the input fields directly and the tool name in ClientContext."""
+    name = context.client_context.custom["bedrockAgentCoreToolName"]
+    operation = name.removeprefix("review___")
+    args = dict(event)
+    if operation in {"analyze_complexity", "generate_unit_test", "suggest_refactor"}:
+        return dispatch_operation(operation, args)
+    token = args.pop("review_scope")
+    number = verify_scope(token)
+    owner, repo = os.environ["REPOSITORY"].split("/")
+    if operation in {"get_pull_request", "post_pr_comment"}:
+        if (args["owner"], args["repo"], int(args["pull_number"])) != (owner, repo, number):
+            raise PermissionError("Wrong repository or PR")
+        if operation == "post_pr_comment" and token in args["body"]:
+            raise ValueError("Remove private scope from comment")
+    elif operation == "create_jira_ticket":
+        if token in args["description"] or token in args["summary"]:
+            raise ValueError("Remove private scope from issue")
+        args["number"] = number
+    elif operation == "send_slack_message":
+        if not hmac.compare_digest(args.pop("receipt", ""), signature("posted", token)):
+            raise PermissionError("Post the review before notifying Slack")
+        args["text"] = review_notification(number, args["text"])
+    else:
+        raise ValueError("Unknown gateway tool")
+    result = dispatch_operation(operation, args)
+    if operation == "post_pr_comment":
+        result["receipt"] = signature("posted", token)
+    return result
 
 
 def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -97,21 +70,3 @@ def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return suggest_refactor(args["code"], args.get("focus", "maintainability"))
 
     raise ValueError(f"Unsupported operation: {operation}")
-
-
-def action_group_response(event: Dict[str, Any], status_code: int, payload: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "messageVersion": "1.0",
-        "sessionAttributes": event.get("sessionAttributes", {}),
-        "response": {
-            "actionGroup": event.get("actionGroup", "CodeBuddyTools"),
-            "apiPath": event.get("apiPath", event.get("function", "/unknown")),
-            "httpMethod": event.get("httpMethod", "POST"),
-            "httpStatusCode": status_code,
-            "responseBody": {
-                "application/json": {
-                    "body": json.dumps(payload, ensure_ascii=False),
-                }
-            },
-        },
-    }

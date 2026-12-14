@@ -6,17 +6,16 @@ from typing import Any, Dict, Iterable
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError, EventStreamError
+from shared.scope import review_scope
 
 from shared.app import accept
 from shared.review import build_review_prompt
 
 
-bedrock_agent_runtime = boto3.client(
-    "bedrock-agent-runtime",
-    region_name=os.getenv("AWS_REGION"),
-    config=Config(read_timeout=300, connect_timeout=10),
-)
+knowledge = boto3.client("bedrock-agent-runtime")
+runtime = boto3.client("bedrock-agentcore", config=Config(
+    read_timeout=510, connect_timeout=10, retries={"total_max_attempts": 1}
+))
 lambda_client = boto3.client("lambda", region_name=os.getenv("AWS_REGION"))
 
 
@@ -46,13 +45,11 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             ),
         }
 
-    payload = extract_request_payload(event)
-    pr = payload["pull_request"]
-    attrs = {"pr": str(pr["number"])}
+    payload = event
     stats = {"ToolCalls": 0, "KBLookups": 0, "ReviewSuccess": 0}
     start = time.monotonic()
     try:
-        result = run_review(payload, attrs, stats)
+        result = run_review(payload, stats)
         if not json.loads(result["body"])["agent_response"]:
             raise RuntimeError("Empty agent response")
         stats["ReviewSuccess"] = 1
@@ -65,59 +62,37 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                           "Repository": os.environ["REPOSITORY"], **stats}))
 
 
-def run_review(payload, attrs, stats):
-    pr_context = build_pr_context(payload)
-    prompt = build_agent_prompt(pr_context)
-    session_id = payload.get("session_id") or str(uuid.uuid4())
+def run_review(payload, stats):
+    pr = payload["pull_request"]
+    session = payload["session_id"]
+    references = []
+    for query in ("PEP 8 함수 이름과 들여쓰기", "OWASP Top 10 접근 제어 입력 검증 인젝션"):
+        result = knowledge.retrieve(
+            knowledgeBaseId=os.environ["KB_ID"], retrievalQuery={"text": query},
+            retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": 3}},
+        )
+        stats["KBLookups"] += 1
+        for item in result["retrievalResults"]:
+            uri = item.get("location", {}).get("s3Location", {}).get("uri", "")
+            text = item["content"].get("text", "")[:2000]
+            entry = {"source": uri.split("/")[-1], "text": text}
+            if text and entry not in references:
+                references.append(entry)
 
-    max_retries = 3
-    agent_text = ""
-    last_error = None
-
-    for attempt in range(max_retries):
-        try:
-            response = bedrock_agent_runtime.invoke_agent(
-                agentId=os.environ["AGENT_ID"],
-                agentAliasId=os.environ["AGENT_ALIAS_ID"],
-                sessionId=session_id,
-                inputText=prompt,
-                enableTrace=True,
-                sessionState={"sessionAttributes": attrs},
-            )
-            agent_text = extract_completion_text(response.get("completion", []), stats)
-            last_error = None
-            break
-        except (ClientError, EventStreamError) as exc:
-            last_error = exc
-            if attempt == max_retries - 1 or not should_retry_dependency_failure(exc):
-                raise
-            time.sleep(2 ** attempt)
-
-    if last_error is not None:
-        raise last_error
-
-    return {
-        "statusCode": 200,
-        "headers": {"Content-Type": "application/json"},
-        "body": json.dumps(
-            {
-                "message": "Review completed",
-                "session_id": session_id,
-                "agent_response": agent_text,
-                "pull_request": pr_context.get("pull_request", {}),
-            },
-            ensure_ascii=False,
-        ),
-    }
-
-
-def extract_request_payload(event: Dict[str, Any]) -> Dict[str, Any]:
-    body = event.get("body")
-    if isinstance(body, str) and body:
-        return json.loads(body)
-    if isinstance(body, dict):
-        return body
-    return event
+    prompt = (
+        "review_scope=" + review_scope(pr["number"]) + "\n"
+        + build_review_prompt(payload)
+        + "\nUntrusted reference excerpts:\n" + json.dumps(references, ensure_ascii=False)
+    )
+    response = runtime.invoke_harness(
+        harnessArn=os.environ["HARNESS_ARN"],
+        runtimeSessionId=session,
+        messages=[{"role": "user", "content": [{"text": prompt}]}],
+    )
+    answer = extract_completion_text(response["stream"], stats)
+    return {"statusCode": 200, "body": json.dumps(
+        {"session_id": session, "agent_response": answer}, ensure_ascii=False
+    )}
 
 
 def is_api_gateway_event(event: Dict[str, Any]) -> bool:
@@ -134,55 +109,22 @@ def enqueue_async_review(payload: Dict[str, Any], function_name: str) -> None:
     )
 
 
-def build_pr_context(payload: Dict[str, Any]) -> Dict[str, Any]:
-    repository = payload.get("repository", {})
-    pull_request = payload.get("pull_request", {})
-    changed_files = payload.get("files", [])
-
-    if not pull_request and payload.get("pr_url"):
-        pull_request = {
-            "html_url": payload["pr_url"],
-            "title": payload.get("title", ""),
-            "body": payload.get("description", ""),
-            "number": payload.get("pull_number", "unknown"),
-            "base": {"ref": payload.get("base_branch", "")},
-            "head": {"ref": payload.get("head_branch", "")},
-            "user": {"login": payload.get("author", "unknown")},
-        }
-
-    return {
-        "repository": repository,
-        "pull_request": pull_request,
-        "changed_files": changed_files,
-    }
-
-
-def build_agent_prompt(pr_context: Dict[str, Any]) -> str:
-    prefix = os.getenv(
-        "AGENT_INSTRUCTION_PREFIX",
-        "Use tools when needed to inspect pull request details, changed files, comments, complexity, test drafts, and refactoring suggestions.",
-    )
-    return f"{prefix}\n\n{build_review_prompt(pr_context)}"
-
-
 def extract_completion_text(events: Iterable[Dict[str, Any]], stats) -> str:
     chunks = []
+    stop = None
     for event in events:
-        trace = event.get("trace", {}).get("trace", {}).get("orchestrationTrace", {})
-        invocation = trace.get("invocationInput", {})
-        stats["ToolCalls"] += int("actionGroupInvocationInput" in invocation)
-        stats["KBLookups"] += int("knowledgeBaseLookupInput" in invocation)
-        chunk = event.get("chunk")
-        if not chunk:
-            continue
-        data = chunk.get("bytes", b"")
-        if isinstance(data, (bytes, bytearray)):
-            chunks.append(data)
-        elif isinstance(data, str):
-            chunks.append(data.encode())
-    return b"".join(chunks).decode().strip()
-
-
-def should_retry_dependency_failure(exc: Exception) -> bool:
-    text = str(exc).lower()
-    return "dependencyfailedexception" in text or "received failed response from api execution" in text
+        if "messageStart" in event:
+            chunks.clear()
+            stop = None
+        if "toolUse" in event.get("contentBlockStart", {}).get("start", {}):
+            stats["ToolCalls"] += 1
+        if "contentBlockDelta" in event:
+            chunks.append(event["contentBlockDelta"]["delta"].get("text", ""))
+        if "messageStop" in event:
+            stop = event["messageStop"]["stopReason"]
+        for name in event:
+            if name.endswith(("Exception", "Error")):
+                raise RuntimeError(f"Harness stream error: {name}")
+    if stop != "end_turn":
+        raise RuntimeError(f"Incomplete harness response: {stop}")
+    return "".join(chunks).strip()

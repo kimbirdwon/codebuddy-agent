@@ -6,13 +6,13 @@
 
 ## 2. 지식 문서와 실제 응답 평가
 
-기존 KB에 연결된 S3 데이터 소스를 사용합니다. 전용 실습 경로 아래 codebuddy/python.md와 security.md를 덮어쓰며 동기화 비용이 발생합니다. AWS 리전을 설정하고 아래 자리표시자를 바꿉니다.
+최초 배포 시 동기화가 자동으로 실행됩니다. 이후 수동으로 갱신하려면 스택 출력의 KnowledgeBaseId와 DataSourceId를 사용합니다. 전용 실습 경로 아래 style-guides/pep8.txt와 security/owasp-top10.txt를 덮어쓰며 동기화 비용이 발생합니다. AWS 리전을 설정하고 아래 자리표시자를 바꿉니다.
 
 ~~~powershell
-python workshop/sync.py KB_ID DATA_SOURCE_ID s3://BUCKET/workshop
+python workshop/sync.py KB_ID DATA_SOURCE_ID s3://BUCKET
 ~~~
 
-반환된 작업 ID가 COMPLETE인지 확인하고 콘솔의 검색 테스트에서 ‘빈 컬렉션 입력’과 ‘함수명 규칙’을 질의합니다. 각각 SEC-01과 PY-01이 검색되는지 확인합니다. 팀 규칙은 PEP 8과 OWASP의 원문 전체를 대체하지 않습니다.
+반환된 작업 ID가 COMPLETE인지 확인하고 콘솔의 검색 테스트에서 ‘접근 권한 제어 실패’과 ‘함수명 규칙’을 질의합니다. 각각 OWASP A01:2021과 PEP 8의 snake_case 규칙이 검색되는지 확인합니다. 팀 규칙은 PEP 8과 OWASP의 원문 전체를 대체하지 않습니다.
 
 | 테스트 PR | 기대하는 관찰 결과 |
 |---|---|
@@ -32,7 +32,7 @@ CloudWatch의 CodeBuddy 네임스페이스에서 Repository별 동일 기간 Ave
 
 ReviewSeconds는 작업 Lambda 진입부터 Agent 응답 수신까지입니다. ReviewSuccess는 비어 있지 않은 Agent 응답을 받았는지 나타냅니다. 재시도는 별도 표본이며 강제 종료는 지표가 남지 않을 수 있어 Lambda Errors 및 타임아웃 로그도 함께 봅니다. 실제 PR 기준 성공률은 전송한 고유 PR 수와 댓글·Slack 수신 건을 대조하세요. 현재 클라우드 측정값은 없습니다.
 
-월 예상 비용은 일 PR 수 × 운영일 × 건당 토큰·Lambda 실행·API 요청 비용에 벡터 저장소 가동 시간, 로그, S3와 비밀 저장 비용을 합산합니다. 실측 전 강의의 예시 금액을 운영비로 사용하지 않습니다.
+월 예상 비용은 일 PR 수 × 운영일 × 건당 토큰·Lambda 실행·API 요청 비용에 AgentCore 사용량, 벡터 저장소 가동 시간, 로그, S3와 비밀 저장 비용을 합산합니다. 실측 전 강의의 예시 금액을 운영비로 사용하지 않습니다.
 
 ## 4. 1분 시연 순서
 

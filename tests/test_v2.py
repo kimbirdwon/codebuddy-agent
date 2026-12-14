@@ -12,12 +12,23 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lambda"))
-from shared import app
+from shared import app, scope
 from shared.github_api import GitHubClient
 import tools_executor
 
 with patch("boto3.client"):
     import orchestrator
+
+
+def gateway(name, **args):
+    context = Mock()
+    context.client_context.custom = {"bedrockAgentCoreToolName": "review___" + name}
+    return tools_executor.handler(args, context)
+
+
+def answer(text):
+    return [{"contentBlockDelta": {"delta": {"text": text}}},
+            {"messageStop": {"stopReason": "end_turn"}}]
 
 
 def delivery(action="opened"):
@@ -31,21 +42,27 @@ def delivery(action="opened"):
 
 
 @patch.dict(os.environ, REPOSITORY="demo/app", INSTALLATION_ID="42", APP_ID="19",
-            AGENT_ID="agent", AGENT_ALIAS_ID="alias")
+            HARNESS_ARN="agent", KB_ID="kb")
 class ReviewDemo(unittest.TestCase):
     @patch("shared.app.secret", return_value="fixture")
     def test_signed_webhook_to_agent(self, secret):
         with patch.object(orchestrator, "lambda_client") as queue, patch.object(
-            orchestrator, "bedrock_agent_runtime"
+            orchestrator, "runtime"
         ) as runtime:
             response = orchestrator.handler(delivery(), Mock(invoked_function_arn="local"))
             self.assertEqual(response["statusCode"], 202)
             job = json.loads(queue.invoke.call_args.kwargs["Payload"])
-            runtime.invoke_agent.return_value = {"completion": [{"chunk": {"bytes": b"ok"}}]}
+            orchestrator.knowledge.retrieve.return_value = {"retrievalResults": [
+                {"content": {"text": "snake_case"}, "location": {"s3Location": {"uri": "s3://demo/pep8.txt"}}}
+            ]}
+            runtime.invoke_harness.return_value = {"stream": answer("ok")}
             result = orchestrator.handler(job, None)
-            call = runtime.invoke_agent.call_args.kwargs
-            self.assertIn("demo/app", call["inputText"])
-            self.assertEqual(call["sessionState"]["sessionAttributes"]["pr"], "7")
+            call = runtime.invoke_harness.call_args.kwargs
+            prompt = call["messages"][0]["content"][0]["text"]
+            self.assertIn("demo/app", prompt)
+            self.assertIn("pep8.txt", prompt)
+            self.assertIn("review_scope=7.", prompt)
+            self.assertEqual(call["runtimeSessionId"], job["session_id"])
             self.assertEqual(json.loads(result["body"])["agent_response"], "ok")
 
     @patch("shared.app.secret", return_value="fixture")
@@ -69,25 +86,29 @@ class ReviewDemo(unittest.TestCase):
             key.public_key().verify(base64.urlsafe_b64decode(signature + "=="), data.encode(),
                                     padding.PKCS1v15(), hashes.SHA256())
 
-    def test_other_pr_denied(self):
-        event = {"apiPath": "/pull-request/comment", "sessionAttributes": {"pr": "7"},
-                 "body": {"owner": "demo", "repo": "app", "pull_number": 8, "body": "test"}}
+    @patch("shared.app.secret", return_value="fixture")
+    def test_other_pr_denied(self, secret):
         with patch.object(tools_executor, "post_pr_comment") as post:
-            self.assertNotEqual(tools_executor.handler(event, None)["response"]["httpStatusCode"], 200)
+            with self.assertRaises(PermissionError):
+                gateway("post_pr_comment", owner="demo", repo="app", pull_number=8,
+                        body="test", review_scope=scope.review_scope(7))
             post.assert_not_called()
 
-    def test_slack_summary(self):
-        event = {"apiPath": "/slack/message", "sessionAttributes": {"pr": "7", "commentPosted": "true"},
-                 "body": {"text": "경계값 확인 " * 60}}
+    @patch("shared.app.secret", return_value="fixture")
+    def test_slack_summary(self, secret):
+        token = scope.review_scope(7)
+        def notify(text):
+            return gateway("send_slack_message", review_scope=token,
+                           receipt=scope.signature("posted", token), text=text)
+
         with patch.object(tools_executor, "send_slack_message", return_value={}) as send:
-            tools_executor.handler(event, None)
+            notify("경계값 확인 " * 60)
             message = send.call_args.args[0]
             self.assertIn("https://github.com/demo/app/pull/7", message)
             self.assertIn("상태: success", message)
             self.assertEqual(len(message.split("요약: ")[1]), 200)
             for unsafe in ["password=example", "<!channel>", "https://example.org", "ghp_example"]:
-                event["body"]["text"] = unsafe
-                tools_executor.handler(event, None)
+                notify(unsafe)
                 self.assertNotIn(unsafe, send.call_args.args[0])
                 self.assertIn("PR에서 확인", send.call_args.args[0])
 
@@ -125,7 +146,8 @@ class ReviewDemo(unittest.TestCase):
     def test_schema_matches_deployment(self):
         root = Path(__file__).resolve().parents[1]
         template = (root / "cloudformation/template.yaml").read_text("utf8")
-        schema = (root / "docs/api-spec.yaml").read_text("utf8")
-        import textwrap
-        self.assertIn(textwrap.indent(schema.strip(), " " * 14), template)
-        self.assertIn("KnowledgeBaseState: ENABLED", template)
+        from workshop.gateway_schema import definitions, render
+        self.assertEqual(len(list(definitions())), 7)
+        self.assertIn(render(), template)
+        self.assertNotIn("AWS::Bedrock::Agent", template)
+        self.assertIn("AWS::BedrockAgentCore::Harness", template)
