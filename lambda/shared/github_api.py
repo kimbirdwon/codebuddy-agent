@@ -24,39 +24,32 @@ class GitHubClient:
             return response.json()
         return {}
 
-    def get_pull_request(self, owner: str, repo: str, pull_number: int) -> Dict[str, Any]:
-        pr = self._request("GET", f"/repos/{owner}/{repo}/pulls/{pull_number}")
-        files = self._request("GET", f"/repos/{owner}/{repo}/pulls/{pull_number}/files")
-        # Limit the action response. Never silently treat omitted changes as reviewed.
-        changes = []
+    def get_pull_request(self, owner, repo, pull_number, chunk=0):
+        path = f"/repos/{owner}/{repo}/pulls/{pull_number}"
+        pr = self._request("GET", path)
+        files = self._request("GET", path + "/files?per_page=100")
+        pages = [[]]
         remaining = 10000
-        incomplete = pr.get("changed_files", len(files)) > len(files)
-        for item in files[:20]:
-            patch = item.get("patch") or ""
-            excerpt = patch[:remaining]
-            remaining -= len(excerpt)
-            incomplete |= not patch or excerpt != patch
-            changes.append({"filename": item["filename"], "patch": excerpt})
-        return {
-            "number": pull_number,
-            "files": changes,
-            "incomplete": incomplete or len(files) > len(changes),
-        }
-
-    def list_repositories(self, owner: str) -> Dict[str, Any]:
-        repos = self._request("GET", f"/users/{owner}/repos")
-        return {
-            "count": len(repos),
-            "repositories": [
-                {
-                    "name": repo["name"],
-                    "full_name": repo["full_name"],
-                    "private": repo["private"],
-                    "default_branch": repo.get("default_branch"),
-                }
-                for repo in repos
-            ],
-        }
+        omitted = pr.get("changed_files", len(files)) > len(files)
+        skipped = 0
+        for item in files:
+            patch = item.get("patch")
+            if not patch:
+                skipped += 1
+                continue
+            while patch:
+                if not remaining or len(pages[-1]) >= 20:
+                    pages.append([])
+                    remaining = 10000
+                part, patch = patch[:remaining], patch[remaining:]
+                remaining -= len(part)
+                pages[-1].append({"filename": item["filename"], "patch": part})
+        if not 0 <= chunk < len(pages):
+            raise ValueError("Invalid chunk")
+        more = chunk + 1 < len(pages)
+        return {"number": pull_number, "files": pages[chunk], "skipped": skipped,
+                "next_chunk": chunk + 1 if more else None,
+                "incomplete": more or omitted or bool(skipped)}
 
     def post_pull_request_comment(self, owner: str, repo: str, pull_number: int, body: str) -> Dict[str, Any]:
         comment = self._request(

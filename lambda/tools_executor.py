@@ -5,10 +5,11 @@ from typing import Any, Dict
 from tools.complexity import analyze_complexity
 from tools.github_pr import (
     get_pull_request,
-    list_repositories,
     post_pr_comment,
     send_slack_message,
 )
+from shared.delivery import once
+from tools.jira import create_jira_ticket
 from tools.refactor import suggest_refactor
 from tools.testgen import generate_unit_test
 
@@ -17,6 +18,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     try:
         operation = resolve_operation_name(event)
         arguments = extract_arguments(event)
+        attrs = event.get("sessionAttributes", {})
         if "owner" in arguments:
             owner, repo = os.environ["REPOSITORY"].split("/")
             if arguments["owner"] != owner or arguments.get("repo", repo) != repo:
@@ -25,8 +27,19 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             raise PermissionError
         if operation in {"send_slack_message", "/slack/message"}:
             number = int(event["sessionAttributes"]["pr"])
-            arguments["text"] = f"CodeBuddy 리뷰 요청 · https://github.com/{os.environ['REPOSITORY']}/pull/{number}"
-        result = dispatch_operation(operation, arguments)
+            arguments["text"] = f"CodeBuddy 리뷰 완료 · https://github.com/{os.environ['REPOSITORY']}/pull/{number}"
+        if operation in {"create_jira_ticket", "/jira/ticket"}:
+            arguments["number"] = int(attrs["pr"])
+        writes = {
+            "/pull-request/comment": "comment", "post_pr_comment": "comment",
+            "/slack/message": "slack", "send_slack_message": "slack",
+            "/jira/ticket": "jira", "create_jira_ticket": "jira",
+        }
+
+        def run():
+            return dispatch_operation(operation, arguments)
+
+        result = once(attrs, writes[operation], run) if operation in writes else run()
         return action_group_response(event, 200, result)
     except Exception as exc:  # noqa: BLE001
         return action_group_response(
@@ -67,10 +80,11 @@ def extract_arguments(event: Dict[str, Any]) -> Dict[str, Any]:
 
 def dispatch_operation(operation: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if operation in {"get_pull_request", "/pull-request"}:
-        return get_pull_request(args["owner"], args["repo"], int(args["pull_number"]))
+        return get_pull_request(args["owner"], args["repo"], int(args["pull_number"]), int(args.get("chunk", 0)))
 
-    if operation in {"list_repositories", "/repositories"}:
-        return list_repositories(args["owner"])
+    if operation in {"create_jira_ticket", "/jira/ticket"}:
+        return create_jira_ticket(args["summary"], args["description"], args["number"],
+                                  args.get("priority", "Medium"))
 
     if operation in {"post_pr_comment", "/pull-request/comment"}:
         return post_pr_comment(args["owner"], args["repo"], int(args["pull_number"]), args["body"])

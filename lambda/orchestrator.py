@@ -9,6 +9,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError, EventStreamError
 
 from shared.app import accept
+from shared.delivery import delivered
 from shared.review import build_review_prompt
 
 
@@ -47,6 +48,25 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         }
 
     payload = extract_request_payload(event)
+    pr = payload["pull_request"]
+    attrs = {"pr": str(pr["number"]), "sha": pr["head"]["sha"]}
+    stats = {"ToolCalls": 0, "KBLookups": 0, "ReviewSuccess": 0}
+    start = time.monotonic()
+    try:
+        result = run_review(payload, attrs, stats)
+        if not all(delivered(attrs, kind) for kind in ("comment", "slack")):
+            raise RuntimeError("Missing GitHub or Slack delivery receipt")
+        stats["ReviewSuccess"] = 1
+        return result
+    finally:
+        stats["ReviewSeconds"] = round(time.monotonic() - start, 3)
+        print(json.dumps({"_aws": {"Timestamp": int(time.time() * 1000),
+                          "CloudWatchMetrics": [{"Namespace": "CodeBuddy", "Dimensions": [["Repository"]],
+                          "Metrics": [{"Name": k} for k in stats]}]},
+                          "Repository": os.environ["REPOSITORY"], **stats}))
+
+
+def run_review(payload, attrs, stats):
     pr_context = build_pr_context(payload)
     prompt = build_agent_prompt(pr_context)
     session_id = payload.get("session_id") or str(uuid.uuid4())
@@ -62,9 +82,10 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 agentAliasId=os.environ["AGENT_ALIAS_ID"],
                 sessionId=session_id,
                 inputText=prompt,
-                sessionState={"sessionAttributes": {"pr": str(pr_context["pull_request"]["number"])}},
+                enableTrace=True,
+                sessionState={"sessionAttributes": attrs},
             )
-            agent_text = extract_completion_text(response.get("completion", []))
+            agent_text = extract_completion_text(response.get("completion", []), stats)
             last_error = None
             break
         except (ClientError, EventStreamError) as exc:
@@ -145,18 +166,22 @@ def build_agent_prompt(pr_context: Dict[str, Any]) -> str:
     return f"{prefix}\n\n{build_review_prompt(pr_context)}"
 
 
-def extract_completion_text(events: Iterable[Dict[str, Any]]) -> str:
+def extract_completion_text(events: Iterable[Dict[str, Any]], stats) -> str:
     chunks = []
     for event in events:
+        trace = event.get("trace", {}).get("trace", {}).get("orchestrationTrace", {})
+        invocation = trace.get("invocationInput", {})
+        stats["ToolCalls"] += int("actionGroupInvocationInput" in invocation)
+        stats["KBLookups"] += int("knowledgeBaseLookupInput" in invocation)
         chunk = event.get("chunk")
         if not chunk:
             continue
         data = chunk.get("bytes", b"")
         if isinstance(data, (bytes, bytearray)):
-            chunks.append(data.decode("utf-8"))
-        elif isinstance(data, str):
             chunks.append(data)
-    return "".join(chunks).strip()
+        elif isinstance(data, str):
+            chunks.append(data.encode())
+    return b"".join(chunks).decode().strip()
 
 
 def should_retry_dependency_failure(exc: Exception) -> bool:

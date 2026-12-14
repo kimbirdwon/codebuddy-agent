@@ -19,6 +19,9 @@ paths:
                 - repo
                 - pull_number
               properties:
+                chunk:
+                  type: integer
+                  description: Zero-based chunk index. Follow next_chunk until null.
                 owner:
                   type: string
                   description: GitHub repository owner or organization name.
@@ -28,25 +31,6 @@ paths:
                 pull_number:
                   type: integer
                   description: Pull request number.
-      responses:
-        "200":
-          description: Successful response.
-          content:
-            application/json:
-              schema:
-                type: object
-
-  /repositories:
-    get:
-      operationId: list_repositories
-      description: List repositories for the given GitHub owner.
-      parameters:
-        - name: owner
-          in: query
-          required: true
-          description: GitHub user or organization name.
-          schema:
-            type: string
       responses:
         "200":
           description: Successful response.
@@ -191,6 +175,36 @@ paths:
       responses:
         "200":
           description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /jira/ticket:
+    post:
+      operationId: create_jira_ticket
+      description: Create one tracking issue for confirmed bugs. Do not include secrets or raw patches.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [summary, description]
+              properties:
+                summary:
+                  type: string
+                  description: Brief defect title.
+                description:
+                  type: string
+                  description: Evidence, impact and recommended fix.
+                priority:
+                  type: string
+                  enum: [Low, Medium, High]
+                  description: Issue priority.
+      responses:
+        "200":
+          description: Jira issue key.
           content:
             application/json:
               schema:

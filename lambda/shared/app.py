@@ -34,6 +34,9 @@ def accept(event):
     pr = data["pull_request"]
     if data["action"] not in {"opened", "synchronize", "reopened", "ready_for_review"} or pr.get("draft"):
         return None
+    expected = f"https://github.com/{os.environ['REPOSITORY']}/pull/{int(pr['number'])}"
+    if pr["html_url"] != expected or not pr["head"]["sha"]:
+        raise ValueError("Invalid PR")
     return {"repository": {"full_name": os.environ["REPOSITORY"]}, "pull_request": pr}
 
 

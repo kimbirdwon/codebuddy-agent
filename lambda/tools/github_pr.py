@@ -7,14 +7,9 @@ from shared.app import installation_token, secret
 from shared.github_api import GitHubClient
 
 
-def get_pull_request(owner: str, repo: str, pull_number: int) -> Dict:
+def get_pull_request(owner: str, repo: str, pull_number: int, chunk: int = 0) -> Dict:
     github = GitHubClient(token=installation_token())
-    return github.get_pull_request(owner, repo, pull_number)
-
-
-def list_repositories(owner: str) -> Dict:
-    github = GitHubClient(token=installation_token())
-    return github.list_repositories(owner)
+    return github.get_pull_request(owner, repo, pull_number, chunk)
 
 
 def post_pr_comment(owner: str, repo: str, pull_number: int, body: str) -> Dict:

@@ -22,7 +22,8 @@ with patch("boto3.client"):
 
 def delivery(action="opened"):
     body = json.dumps({"installation": {"id": 42}, "repository": {"full_name": "demo/app"},
-                       "action": action, "pull_request": {"number": 7, "title": "Review"},
+                       "action": action, "pull_request": {"number": 7, "title": "Review", "head": {"sha": "abc"},
+                       "html_url": "https://github.com/demo/app/pull/7"},
                        "_async_review": True})
     signature = hmac.new(b"fixture", body.encode(), hashlib.sha256).hexdigest()
     return {"httpMethod": "POST", "body": body,
@@ -33,7 +34,8 @@ def delivery(action="opened"):
             AGENT_ID="agent", AGENT_ALIAS_ID="alias")
 class ReviewDemo(unittest.TestCase):
     @patch("shared.app.secret", return_value="fixture")
-    def test_signed_webhook_to_agent(self, secret):
+    @patch("orchestrator.delivered", return_value=True)
+    def test_signed_webhook_to_agent(self, receipts, secret):
         with patch.object(orchestrator, "lambda_client") as queue, patch.object(
             orchestrator, "bedrock_agent_runtime"
         ) as runtime:
@@ -75,12 +77,13 @@ class ReviewDemo(unittest.TestCase):
             self.assertNotEqual(tools_executor.handler(event, None)["response"]["httpStatusCode"], 200)
             post.assert_not_called()
 
-    def test_slack_contains_only_fixed_link(self):
+    @patch("tools_executor.once", side_effect=lambda attrs, kind, run: run())
+    def test_slack_contains_only_fixed_link(self, reserve):
         event = {"apiPath": "/slack/message", "sessionAttributes": {"pr": "7"},
                  "body": {"text": "private diff"}}
         with patch.object(tools_executor, "send_slack_message", return_value={}) as send:
             tools_executor.handler(event, None)
-            send.assert_called_once_with("CodeBuddy 리뷰 요청 · https://github.com/demo/app/pull/7")
+            send.assert_called_once_with("CodeBuddy 리뷰 완료 · https://github.com/demo/app/pull/7")
 
     def test_partial_diff(self):
         client = GitHubClient()

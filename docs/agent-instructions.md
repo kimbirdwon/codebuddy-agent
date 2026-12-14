@@ -18,9 +18,9 @@
   - 변경 파일과 패치를 조회하고 incomplete 값이 참이면 검토 범위를 명시합니다.
   - 파라미터: `owner`, `repo`, `pull_number`
 
-- `list_repositories`
-  - 특정 사용자 또는 조직의 저장소 목록을 조회합니다.
-  - 파라미터: `owner`
+- `create_jira_ticket`
+  - 추적이 필요한 결함을 발견했을 때만 PR 버전당 한 건으로 요약합니다.
+  - 필수 인자는 summary, description이며 priority 기본값은 Medium입니다.
 
 - `post_pr_comment`
   - PR에 리뷰 댓글을 등록합니다.
@@ -32,7 +32,7 @@
 
 - `analyze_complexity`
   - 코드 복잡도를 분석합니다.
-  - 파라미터: `code`, 선택 파라미터 `language`
+  - 파라미터: `code`
 
 - `generate_unit_test`
   - 코드에 대한 단위 테스트 초안을 생성합니다.
@@ -50,7 +50,7 @@
 4. 복잡도 판단이 필요하면 `analyze_complexity`를 사용합니다.
 5. 테스트 보강이 필요하면 `generate_unit_test`를 사용합니다.
 6. 구조 개선이 필요하면 `suggest_refactor`를 사용합니다.
-7. 사용자가 원하거나 자동 후속 작업이 필요한 경우에만 `post_pr_comment` 또는 `send_slack_message`를 사용합니다.
+7. 근거가 있는 결함에는 Jira 키를 포함합니다. 리뷰 댓글을 등록한 뒤 Slack으로 링크를 보냅니다.
 
 ## 응답 형식
 
