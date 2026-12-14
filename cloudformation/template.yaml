@@ -29,6 +29,10 @@ Parameters:
     Type: String
   JiraSecretArn:
     Type: String
+  JiraIssueTypeId:
+    Type: String
+    Default: '10006'
+    AllowedPattern: '[0-9]+'
   JiraProject:
     Type: String
     AllowedPattern: '[A-Z][A-Z0-9_]*'
@@ -71,6 +75,7 @@ Resources:
           APP_ID: !Ref AppId
           APP_KEY: !Ref AppKeyArn
           JIRA_PROJECT: !Ref JiraProject
+          JIRA_ISSUE_TYPE_ID: !Ref JiraIssueTypeId
           JIRA_SECRET: !Ref JiraSecretArn
           SLACK_SECRET: !Ref SlackSecretArn
           TOOL_MODEL_ID: !Ref FoundationModel
@@ -356,7 +361,7 @@ Resources:
                         Description: Evidence, impact and recommended fix.
                       priority:
                         Type: string
-                        Description: Issue priority.
+                        Description: Review priority recorded in the Jira description.
                       review_scope:
                         Type: string
                         Description: Copy the first review_scope value verbatim.
@@ -450,7 +455,7 @@ Resources:
       Policies:
         - Statement:
             - Effect: Allow
-              Action: bedrock-agentcore:InvokeHarness
+              Action: [bedrock-agentcore:InvokeHarness, bedrock-agentcore:InvokeAgentRuntime]
               Resource: !GetAtt Harness.Arn
             - Effect: Allow
               Action: bedrock:Retrieve

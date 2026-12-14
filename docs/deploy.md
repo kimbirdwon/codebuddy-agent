@@ -31,24 +31,24 @@ aws cloudformation package --template-file template.yaml --s3-bucket "$ARTIFACT_
 패키징 성공 후 아래 명령의 대괄호 부분을 실제 값으로 바꿉니다. 비밀값 대신 서울 리전 Secrets Manager의 전체 ARN을 사용합니다. 기존 스택과 같은 이름을 사용하지 마세요.
 
 ~~~bash
-aws cloudformation deploy --template-file packaged.yaml --stack-name codebuddy-agentcore \
+aws cloudformation deploy --template-file packaged.yaml --stack-name codebuddy \
   --capabilities CAPABILITY_IAM --region ap-northeast-2 \
-  --parameter-overrides DocumentBucket="$DOC_BUCKET" Repository="[owner/repo]" \
-  AppId="[app-id]" InstallationId="[installation-id]" JiraProject="[project-key]" \
+  --parameter-overrides HarnessName=CodeBuddyReviewer DocumentBucket="$DOC_BUCKET" Repository="[owner/repo]" \
+  AppId="[app-id]" InstallationId="[installation-id]" JiraProject="[project-key]" JiraIssueTypeId="[bug-type-id]" \
   AppKeyArn="[pem-arn]" WebhookSecretArn="[webhook-arn]" \
   SlackSecretArn="[slack-arn]" JiraSecretArn="[jira-arn]"
-aws cloudformation describe-stacks --stack-name codebuddy-agentcore --query 'Stacks[0].Outputs'
+aws cloudformation describe-stacks --stack-name codebuddy --query 'Stacks[0].Outputs'
 ~~~
 
-테스트용 스택 이름은 소문자로 유지합니다. 새로운 Harness 기본 이름은 CodeBuddyReview입니다. 먼저 Knowledge Base에서 두 문서를 검색하고 ReviewApiUrl을 GitHub App에 연결합니다. [시연 체크리스트](workshop.md)를 따라 댓글, Jira, Slack을 확인합니다.
+테스트용 스택 이름은 소문자로 유지합니다. 기존 CodeBuddyReview와 구분하려고 새 Harness 이름은 CodeBuddyReviewer로 지정합니다. 먼저 Knowledge Base에서 두 문서를 검색하고 ReviewApiUrl을 GitHub App에 연결합니다. [시연 체크리스트](workshop.md)를 따라 댓글, Jira, Slack을 확인합니다.
 
 ## 3. 종료
 
 테스트 후 GitHub Webhook을 끄고 삭제 대상이 테스트 스택인지 확인합니다. 아래 명령은 새 스택과 벡터 인덱스를 삭제합니다. 기존 S3 버킷, Secrets Manager, 배포 산출물과 별도로 만든 CodeBuddyTest 및 IAM 역할은 남습니다.
 
 ~~~bash
-aws cloudformation delete-stack --stack-name codebuddy-agentcore --region ap-northeast-2
-aws cloudformation wait stack-delete-complete --stack-name codebuddy-agentcore --region ap-northeast-2
+aws cloudformation delete-stack --stack-name codebuddy --region ap-northeast-2
+aws cloudformation wait stack-delete-complete --stack-name codebuddy --region ap-northeast-2
 ~~~
 
 삭제 실패 시 스택 이벤트와 OpenSearch 컬렉션 잔존 여부를 확인합니다. 동기화가 15분을 넘기면 배포가 실패할 수 있습니다. 코드 수정 후에는 이전 ZIP을 재사용하지 말고 README의 SAM 빌드를 실행하세요.

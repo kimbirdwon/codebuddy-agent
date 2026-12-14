@@ -151,3 +151,8 @@ class ReviewDemo(unittest.TestCase):
         self.assertIn(render(), template)
         self.assertNotIn("AWS::Bedrock::Agent", template)
         self.assertIn("AWS::BedrockAgentCore::Harness", template)
+
+    def test_review_harness_permissions(self):
+        template = (Path(__file__).resolve().parents[1] / "cloudformation/template.yaml").read_text("utf8")
+        review = template.split("\n  Review:\n", 1)[1].split("\n      Events:", 1)[0]
+        self.assertRegex(review, r"Action: \[bedrock-agentcore:InvokeHarness, bedrock-agentcore:InvokeAgentRuntime\]\s+Resource: !GetAtt Harness\.Arn\s")

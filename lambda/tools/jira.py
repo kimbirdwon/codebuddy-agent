@@ -13,10 +13,9 @@ def issue_fields(summary, description, priority, number):
     url = f"https://github.com/{os.environ['REPOSITORY']}/pull/{int(number)}"
     return {
         "project": {"key": os.environ["JIRA_PROJECT"]},
-        "issuetype": {"name": "Bug"},
+        "issuetype": {"id": os.environ["JIRA_ISSUE_TYPE_ID"]},
         "summary": f"[PR #{number}] {summary.strip()[:180]}",
-        "description": url + "\n" + description.strip()[:1800],
-        "priority": {"name": priority},
+        "description": f"{url}\nCodeBuddy priority: {priority}\n\n{description.strip()[:1800]}",
     }
 
 

@@ -195,7 +195,7 @@ paths:
                 priority:
                   type: string
                   enum: [Low, Medium, High]
-                  description: Issue priority.
+                  description: Review priority recorded in the Jira description.
       responses:
         "200":
           description: Jira issue key.

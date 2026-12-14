@@ -13,7 +13,7 @@ from test_v2 import orchestrator, delivery, gateway, answer, scope
 
 
 @patch.dict(os.environ, REPOSITORY="demo/app", INSTALLATION_ID="42", HARNESS_ARN="demo",
-            KB_ID="test", JIRA_PROJECT="LAB")
+            KB_ID="test", JIRA_PROJECT="LAB", JIRA_ISSUE_TYPE_ID="12345")
 class Mission(unittest.TestCase):
     def test_chunks(self):
         client = GitHubClient()
@@ -56,6 +56,12 @@ class Mission(unittest.TestCase):
         for event in [{"runtimeClientError": {}}, {"messageStop": {"stopReason": "timeout_exceeded"}}]:
             with self.assertRaises(RuntimeError):
                 orchestrator.extract_completion_text([event], stats)
+
+    def test_jira_fields(self):
+        fields = jira.issue_fields("Title", "Body", "High", 7)
+        self.assertEqual(fields["issuetype"], {"id": "12345"})
+        self.assertNotIn("priority", fields)
+        self.assertEqual(fields["description"], "https://github.com/demo/app/pull/7\nCodeBuddy priority: High\n\nBody")
 
     def test_invalid_priority(self):
         with self.assertRaises(ValueError):

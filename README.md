@@ -49,12 +49,12 @@ python -m unittest discover -s tests -v
 - DocumentBucket에는 서울 리전의 강의 문서 전용 S3 버킷 이름만 입력합니다. 버킷 전체를 읽으므로 다른 문서나 배포 패키지를 두지 마세요. 문서를 바꾼 뒤에는 DocumentRevision을 증가시켜 재배포하거나 workshop/sync.py를 실행합니다.
 - GitHub App에 Pull requests 읽기 및 쓰기 권한을 주고 Pull request 이벤트를 구독합니다. 테스트 저장소에 설치한 뒤 Repository(owner/repo), AppId, InstallationId를 준비합니다.
 - AWS Secrets Manager에 PEM 개인키, Webhook 공유 비밀, Slack 수신 URL을 각각 일반 문자열로 저장합니다. AppKeyArn, WebhookSecretArn, SlackSecretArn에는 전체 ARN을 입력합니다. 실제 키와 URL은 저장소에 넣지 않습니다.
-- Jira Cloud 테스트 프로젝트에 Bug 유형과 Low, Medium, High 우선순위를 준비합니다. JiraProject는 프로젝트 키입니다. JiraSecretArn에는 Secrets Manager에 저장한 JSON 문자열의 ARN을 입력합니다. 키는 site(예시 team.atlassian.net), email, token입니다. 해당 프로젝트에 이슈를 생성할 수 있는 전용 계정을 사용합니다.
+- Jira Cloud 테스트 프로젝트에 버그 유형을 준비합니다. JiraIssueTypeId는 해당 유형의 ID입니다(KAN 기준 기본값 10006). 리뷰 우선순위(Low, Medium, High)는 설명에 기록합니다. JiraProject는 프로젝트 키입니다. JiraSecretArn에는 Secrets Manager에 저장한 JSON 문자열의 ARN을 입력합니다. 키는 site(예시 team.atlassian.net), email, token입니다. 해당 프로젝트에 이슈를 생성할 수 있는 전용 계정을 사용합니다.
 - AWS SAM CLI와 Docker가 필요합니다. 기존 6월 스택을 덮어쓰지 않도록 새 스택 이름을 사용합니다. AWS 사용료가 발생할 수 있습니다.
 
 ~~~powershell
 sam build --use-container --template-file cloudformation/template.yaml
-sam deploy --guided --stack-name codebuddy-agentcore --region ap-northeast-2 --capabilities CAPABILITY_IAM
+sam deploy --guided --stack-name codebuddy --parameter-overrides HarnessName=CodeBuddyReviewer --region ap-northeast-2 --capabilities CAPABILITY_IAM
 ~~~
 
 출력된 ReviewApiUrl을 GitHub App Webhook URL로 설정하고 JSON 형식을 선택합니다. 테스트 PR에 [샘플 함수](samples/review.py)를 추가합니다. GitHub 전송 기록의 202, Lambda 실행 로그, PR 댓글의 PEP 8 근거, Slack 링크를 차례로 확인합니다. 202는 요청 접수만 뜻합니다. 규칙이 보이지 않으면 Bedrock 콘솔에서 같은 입력으로 Knowledge Base 검색 테스트로 검색 결과를 확인합니다.
