@@ -416,6 +416,7 @@ Resources:
         Disabled: {}
       MaxIterations: 25
       TimeoutSeconds: 450
+      AllowedTools: ['@*/review___*']
       Tools:
         - Type: agentcore_gateway
           Name: codebuddy

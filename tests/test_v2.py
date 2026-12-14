@@ -152,6 +152,12 @@ class ReviewDemo(unittest.TestCase):
         self.assertNotIn("AWS::Bedrock::Agent", template)
         self.assertIn("AWS::BedrockAgentCore::Harness", template)
 
+    def test_harness_limits_tool_selection_to_review_target(self):
+        template = (Path(__file__).resolve().parents[1] / "cloudformation/template.yaml").read_text("utf8")
+        harness = template.split("\n  Harness:\n", 1)[1].split("\n  Review:", 1)[0]
+        self.assertIn("AllowedTools: ['@*/review___*']", harness)
+        self.assertIn("Name: review", template.split("\n  ReviewTarget:", 1)[1].split("\n  HarnessRole:", 1)[0])
+
     def test_review_harness_permissions(self):
         template = (Path(__file__).resolve().parents[1] / "cloudformation/template.yaml").read_text("utf8")
         review = template.split("\n  Review:\n", 1)[1].split("\n      Events:", 1)[0]
